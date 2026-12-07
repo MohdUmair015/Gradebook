@@ -12,9 +12,11 @@ import {
   EmptyState,
   LoadingIndicator,
 } from "./shared";
+import { BulkMarks } from "./bulk-marks";
 import { ConfirmDialog } from "./dialogs";
 export function Marks() {
   const { data, busy, mutate } = useGradebook();
+  const [mode, setMode] = useState<"individual" | "bulk">("individual");
   const [studentId, setStudentId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [value, setValue] = useState("");
@@ -77,12 +79,15 @@ export function Marks() {
     inputRef.current?.focus();
   }
   function edit(record: (typeof records)[number]) {
+    setMode("individual");
     setStudentId(record.student.id);
     setSubjectId(record.subject.id);
     setValue(record.mark === undefined ? "" : String(record.mark));
     setError(null);
-    formRef.current?.scrollIntoView({ block: "center", behavior: "auto" });
-    inputRef.current?.focus();
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ block: "center", behavior: "auto" });
+      inputRef.current?.focus();
+    });
   }
   const recordActions = (r: (typeof records)[number]) => (
     <div className="record-list-actions">
@@ -119,82 +124,107 @@ export function Marks() {
         <section className="panel entry-form">
           <h2>Enter marks</h2>
           <p>A simple space to record progress.</p>
-          <form ref={formRef} className="form-stack" onSubmit={save}>
-            <div>
-              <label htmlFor="mark-student" className="field-label">
-                Student
-              </label>
-              <select
-                id="mark-student"
-                className="field-input"
-                value={studentId}
-                onChange={(e) => selectStudent(e.target.value)}
-              >
-                <option value="">Select a student</option>
-                {data.students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {s.id}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="mark-subject" className="field-label">
-                Subject
-              </label>
-              <select
-                id="mark-subject"
-                className="field-input"
-                value={subjectId}
-                onChange={(e) => selectSubject(e.target.value)}
-                disabled={!student}
-              >
-                <option value="">
-                  {student && !enrolled.length ? "No enrolled subjects" : "Select a subject"}
-                </option>
-                {enrolled.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="mark-value" className="field-label">
-                Marks <span className="font-normal text-muted-foreground">(out of 100)</span>
-              </label>
-              <input
-                ref={inputRef}
-                id="mark-value"
-                className="field-input"
-                type="number"
-                step="any"
-                inputMode="decimal"
-                placeholder="e.g. 85"
-                value={value}
-                onChange={(e) => {
-                  setValue(e.target.value);
-                  setError(null);
+          <div className="entry-modes" role="group" aria-label="Marks entry mode">
+            {(["individual", "bulk"] as const).map((entry) => (
+              <Button
+                key={entry}
+                variant="ghost"
+                size="sm"
+                aria-pressed={mode === entry}
+                onClick={() => {
+                  if (mode === entry) return;
+                  setMode(entry);
+                  selectSubject(subjectId);
                 }}
-                aria-invalid={!!error}
-                aria-describedby="marks-error"
-              />
-              <p className="form-hint">
-                {existing === undefined
-                  ? "Not recorded yet. Enter a value from 0 to 100."
-                  : `Current mark: ${existing} / 100. Save to update.`}
-              </p>
-            </div>
-            {error && (
-              <p id="marks-error" className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <Button disabled={busy || !student || !subjectId} type="submit">
-              <Save />
-              {busy ? "Saving…" : existing === undefined ? "Save marks" : "Update marks"}
-            </Button>
-          </form>
+              >
+                {entry === "individual" ? "Individual entry" : "Bulk entry"}
+              </Button>
+            ))}
+          </div>
+          <div className="student-picker">
+            <label htmlFor="mark-student" className="field-label">
+              Student
+            </label>
+            <select
+              id="mark-student"
+              className="field-input"
+              value={studentId}
+              onChange={(e) => selectStudent(e.target.value)}
+            >
+              <option value="">Select a student</option>
+              {data.students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} · {s.id}
+                </option>
+              ))}
+            </select>
+          </div>
+          {mode === "bulk" ? (
+            student ? (
+              <BulkMarks key={student.id} student={student} subjects={enrolled} />
+            ) : (
+              <p className="form-hint">Select a student to enter their subject marks together.</p>
+            )
+          ) : (
+            <form ref={formRef} className="form-stack" onSubmit={save}>
+              <div>
+                <label htmlFor="mark-subject" className="field-label">
+                  Subject
+                </label>
+                <select
+                  id="mark-subject"
+                  className="field-input"
+                  value={subjectId}
+                  onChange={(e) => selectSubject(e.target.value)}
+                  disabled={!student}
+                >
+                  <option value="">
+                    {student && !enrolled.length ? "No enrolled subjects" : "Select a subject"}
+                  </option>
+                  {enrolled.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="mark-value" className="field-label">
+                  Marks <span className="font-normal text-muted-foreground">(out of 100)</span>
+                </label>
+                <input
+                  ref={inputRef}
+                  id="mark-value"
+                  className="field-input"
+                  type="number"
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="e.g. 85"
+                  value={value}
+                  onChange={(e) => {
+                    setValue(e.target.value);
+                    setError(null);
+                  }}
+                  aria-invalid={!!error}
+                  aria-describedby="marks-error"
+                />
+                <p className="form-hint">
+                  {existing === undefined
+                    ? "Not recorded yet. Enter a value from 0 to 100."
+                    : `Current mark: ${existing} / 100. Save to update.`}
+                </p>
+              </div>
+              {error && (
+                <p id="marks-error" className="form-error" role="alert">
+                  {error}
+                </p>
+              )}
+              <Button disabled={busy || !student || !subjectId} type="submit">
+                <Save />
+                {busy ? "Saving…" : existing === undefined ? "Save marks" : "Update marks"}
+              </Button>
+            </form>
+          )}
           <div className="marks-hint">
             <Info size={16} />
             <span>Every score counts. Missing marks are kept separate from zero marks.</span>
@@ -247,10 +277,10 @@ export function Marks() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((r, i) => (
+                  {visible.map((r) => (
                     <tr key={`${r.student.id}-${r.subject.id}`}>
                       <td>
-                        <StudentIdentity student={r.student} index={i} showId />
+                        <StudentIdentity student={r.student} showId />
                       </td>
                       <td>
                         <span className="no-wrap">{r.subject.name}</span>
@@ -271,10 +301,10 @@ export function Marks() {
                 </tbody>
               </table>
               <div className="mobile-student-list">
-                {visible.map((r, i) => (
+                {visible.map((r) => (
                   <div className="mobile-record" key={`${r.student.id}-${r.subject.id}`}>
                     <div>
-                      <StudentIdentity student={r.student} index={i} />
+                      <StudentIdentity student={r.student} />
                       <div className="record-mobile-detail">
                         {r.subject.name} ·{" "}
                         {r.mark === undefined ? "Not entered" : `${r.mark} / 100`}
@@ -300,18 +330,29 @@ export function Marks() {
               <Button
                 variant="outline"
                 size="icon"
+                title="Previous records"
                 aria-label="Previous records"
                 disabled={activePage === 0}
                 onClick={() => setPage(activePage - 1)}
               >
                 <ChevronLeft size={14} />
               </Button>
-              <span>
-                {activePage + 1} / {pages}
-              </span>
+              <select
+                className="records-page"
+                aria-label="Records page"
+                value={activePage}
+                onChange={(event) => setPage(Number(event.target.value))}
+              >
+                {Array.from({ length: pages }, (_, i) => (
+                  <option key={i} value={i}>
+                    {i + 1} / {pages}
+                  </option>
+                ))}
+              </select>
               <Button
                 variant="outline"
                 size="icon"
+                title="Next records"
                 aria-label="Next records"
                 disabled={activePage >= pages - 1}
                 onClick={() => setPage(activePage + 1)}

@@ -42,7 +42,8 @@ export function validateStudent(
 export function validateMarks(value: string): string | null {
   if (!value.trim()) return "Please enter a mark.";
   const number = Number(value);
-  return !Number.isFinite(number) || number < 0 || number > 100
+  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim());
+  return !decimal || !Number.isFinite(number) || number < 0 || number > 100
     ? "Marks must be a number between 0 and 100."
     : null;
 }
@@ -71,4 +72,19 @@ export function distribution(data: GradebookData) {
       return avg !== null && avg >= b.min && avg < b.max;
     }).length,
   }));
+}
+
+// A blank bulk field keeps its saved score. Validate the whole draft before applying it.
+export function bulkMarksDraft(student: Student, draft: Record<string, string>) {
+  const updates: Record<string, number> = {};
+  const errors: Record<string, string> = {};
+  for (const [id, value] of Object.entries(draft)) {
+    if (!value.trim()) continue;
+    const error = validateMarks(value);
+    if (!student.subjectIds.includes(id)) errors[id] = "Select an enrolled subject.";
+    else if (error) errors[id] = error;
+    else if (Number(value) !== student.marks[id]) updates[id] = Number(value);
+  }
+  const result = studentResult({ ...student, marks: { ...student.marks, ...updates } });
+  return { updates, errors, result };
 }

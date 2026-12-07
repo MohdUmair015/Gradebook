@@ -1,10 +1,14 @@
 import { Toaster as Sonner } from "sonner";
 
+import { useGradebook } from "@/lib/gradebook/context";
+
 type ToasterProps = React.ComponentProps<typeof Sonner>;
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  const { dark } = useGradebook();
   return (
     <Sonner
+      theme={dark ? "dark" : "light"}
       className="toaster group"
       toastOptions={{
         classNames: {

@@ -52,7 +52,7 @@ export function Results() {
           </Button>
         }
       />
-      <div className="metric-grid">
+      <div className="metric-grid results-metrics">
         <Metric
           label="Total students"
           value={data.students.length}
@@ -80,26 +80,6 @@ export function Results() {
           icon={ClipboardList}
           tone="peach"
         />
-      </div>
-      <div className="results-charts">
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <h2>Subject-wise comparison</h2>
-              <p>Average percentage by subject</p>
-            </div>
-          </div>
-          <SubjectComparisonChart />
-        </section>
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <h2>Student performance distribution</h2>
-              <p>Students by average score range · no grading policy</p>
-            </div>
-          </div>
-          <DistributionChart />
-        </section>
       </div>
       <section className="panel">
         <div className="panel-heading">
@@ -129,6 +109,26 @@ export function Results() {
           <span>Missing marks ≠ zero marks</span>
         </div>
       </section>
+      <div className="results-charts">
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Subject-wise comparison</h2>
+              <p>Average percentage by subject</p>
+            </div>
+          </div>
+          <SubjectComparisonChart />
+        </section>
+        <section className="panel">
+          <div className="panel-heading">
+            <div>
+              <h2>Student performance distribution</h2>
+              <p>Students by average score range · no grading policy</p>
+            </div>
+          </div>
+          <DistributionChart />
+        </section>
+      </div>
       {profile && (
         <StudentProfile
           studentId={profile}

@@ -124,7 +124,7 @@ export function Overview() {
             </span>
             <span>
               <i className="legend-dot mint" />
-              Class average
+              Class average · {scoreText(overallAverage(data))}
             </span>
           </div>
           <PerformanceChart />

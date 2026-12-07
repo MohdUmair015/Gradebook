@@ -14,7 +14,7 @@ import {
 import { useGradebook } from "@/lib/gradebook/context";
 import type { Student, Subject } from "@/lib/gradebook/types";
 import { studentResult, scoreText, subjectAverage } from "@/lib/gradebook/calculations";
-export const subjectIcons: Record<string, LucideIcon> = {
+const subjectIcons: Record<string, LucideIcon> = {
   math: Calculator,
   science: FlaskConical,
   english: BookOpen,
@@ -22,14 +22,22 @@ export const subjectIcons: Record<string, LucideIcon> = {
   geography: Globe2,
   computer: Monitor,
 };
-export const tones = ["lavender", "mint", "pink", "peach", "blue", "yellow"] as const;
+const tones = ["lavender", "mint", "pink", "peach", "blue", "yellow"] as const;
 export function SubjectIcon({ subject, size = 18 }: { subject: Subject; size?: number }) {
   const Icon = subjectIcons[subject.id] ?? BookOpen;
   return <Icon size={size} />;
 }
-export function Avatar({ student, index = 0 }: { student: Pick<Student, "name">; index?: number }) {
+export function Avatar({ student }: { student: Pick<Student, "id" | "name"> }) {
+  const index = Array.from(student.id).reduce(
+    (hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
+    0,
+  );
   return (
-    <span className={`avatar tone-${tones[index % tones.length]}`}>
+    <span
+      className={`avatar tone-${tones[index % tones.length]}`}
+      title={student.name}
+      aria-hidden="true"
+    >
       {student.name
         .split(" ")
         .map((n) => n[0])
@@ -40,16 +48,14 @@ export function Avatar({ student, index = 0 }: { student: Pick<Student, "name">;
 }
 export function StudentIdentity({
   student,
-  index = 0,
   showId = false,
 }: {
   student: Student;
-  index?: number;
   showId?: boolean;
 }) {
   return (
     <div className="student-cell">
-      <Avatar student={student} index={index} />
+      <Avatar student={student} />
       <div>
         <div className="student-name">{student.name}</div>
         {showId && <div className="student-subtitle">Student ID · {student.id}</div>}

@@ -40,7 +40,12 @@ export function StudentTable({
     ) : (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={`Actions for ${s.name}`}>
+          <Button
+            variant="ghost"
+            size="icon"
+            title={`Actions for ${s.name}`}
+            aria-label={`Actions for ${s.name}`}
+          >
             <MoreHorizontal />
           </Button>
         </DropdownMenuTrigger>
@@ -76,7 +81,7 @@ export function StudentTable({
   if (!students.length) return <EmptyState />;
   return (
     <>
-      <table className="data-table">
+      <table className="data-table student-table">
         <thead>
           <tr>
             <th>STUDENT NAME</th>
@@ -93,17 +98,17 @@ export function StudentTable({
           </tr>
         </thead>
         <tbody>
-          {students.map((s, i) => {
+          {students.map((s) => {
             const r = studentResult(s);
             return (
               <tr key={s.id}>
                 <td>
                   <Button
                     variant="link"
-                    className="h-auto p-0 text-foreground hover:no-underline"
+                    className="profile-link h-auto p-0 text-foreground hover:no-underline"
                     onClick={() => onView(s)}
                   >
-                    <StudentIdentity student={s} index={i} />
+                    <StudentIdentity student={s} />
                   </Button>
                 </td>
                 <td>
@@ -118,10 +123,24 @@ export function StudentTable({
                 </td>
                 {mode === "results" && (
                   <td>
-                    {r.total} <span className="text-muted-foreground">/ {r.recorded * 100}</span>
+                    {r.recorded ? (
+                      <>
+                        {r.total}{" "}
+                        <span className="text-muted-foreground">/ {r.recorded * 100}</span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                 )}
-                <td className="font-semibold">{scoreText(r.average)}</td>
+                <td className="font-semibold">
+                  {scoreText(r.average)}
+                  {mode === "directory" && !r.complete && (
+                    <div className="record-status">
+                      {r.recorded ? `${r.recorded}/${r.enrolled} recorded` : "No marks yet"}
+                    </div>
+                  )}
+                </td>
                 <td>
                   {mode === "directory" ? (
                     <span className="id-text">
@@ -142,22 +161,24 @@ export function StudentTable({
         </tbody>
       </table>
       <div className="mobile-student-list">
-        {students.map((s, i) => {
+        {students.map((s) => {
           const r = studentResult(s);
           return (
             <div className="mobile-record" key={s.id}>
               <Button
                 variant="link"
-                className="h-auto p-0 text-foreground hover:no-underline"
+                className="profile-link h-auto p-0 text-foreground hover:no-underline"
                 onClick={() => onView(s)}
               >
-                <StudentIdentity student={s} index={i} showId />
+                <StudentIdentity student={s} showId />
               </Button>
               <div className="mobile-record-right">
                 <div className="text-right">
                   <strong className="text-xs">{scoreText(r.average)}</strong>
                   <div className="record-mobile-detail">
-                    {r.recorded}/{r.enrolled} recorded
+                    {r.recorded === 0
+                      ? "No marks yet"
+                      : `${r.complete ? "" : "Incomplete · "}${r.recorded}/${r.enrolled}`}
                   </div>
                 </div>
                 {actions(s)}

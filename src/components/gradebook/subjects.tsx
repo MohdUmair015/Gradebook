@@ -59,7 +59,12 @@ export function Subjects() {
                 </span>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label={`Actions for ${subject.name}`}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title={`Actions for ${subject.name}`}
+                      aria-label={`Actions for ${subject.name}`}
+                    >
                       <MoreHorizontal />
                     </Button>
                   </DropdownMenuTrigger>
@@ -101,8 +106,8 @@ export function Subjects() {
               />
               <div className="subject-card-foot">
                 <div className="avatar-stack">
-                  {students.slice(0, 4).map((s, i) => (
-                    <Avatar student={s} index={i} key={s.id} />
+                  {students.slice(0, 4).map((s) => (
+                    <Avatar student={s} key={s.id} />
                   ))}
                   {students.length > 4 && (
                     <span className="avatar tone-lavender">+{students.length - 4}</span>

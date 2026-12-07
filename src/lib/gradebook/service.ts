@@ -1,5 +1,5 @@
 import { createDemoData } from "./mock-data";
-import { validateStudent, validateSubject, validateMarks } from "./calculations";
+import { validateStudent, validateSubject, validateMarks, bulkMarksDraft } from "./calculations";
 import type { GradebookData, Student, Subject } from "./types";
 // All replaceable data access lives here. No browser storage or remote calls.
 let data = createDemoData();
@@ -77,6 +77,17 @@ export const gradebookService = {
     if (!student?.subjectIds.includes(subjectId)) throw new Error("Select an enrolled subject.");
     data.students = data.students.map((s) =>
       s.id === studentId ? { ...s, marks: { ...s.marks, [subjectId]: Number(value) } } : s,
+    );
+    return respond();
+  },
+  async saveMarks(studentId: string, draft: Record<string, string>) {
+    const student = data.students.find((s) => s.id === studentId);
+    if (!student) throw new Error("Select a student.");
+    const { updates, errors } = bulkMarksDraft(student, draft);
+    const error = Object.values(errors)[0];
+    if (error) throw new Error(error);
+    data.students = data.students.map((s) =>
+      s.id === studentId ? { ...s, marks: { ...s.marks, ...updates } } : s,
     );
     return respond();
   },

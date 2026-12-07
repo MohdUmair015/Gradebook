@@ -9,8 +9,8 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
-const isGitHubPages = process.env.GITHUB_PAGES === "true";
-const basePath = isGitHubPages ? process.env.BASE_PATH || "/Gradebook/" : "/";
+const isGitHubPages = process.env["GITHUB_PAGES"] === "true";
+const basePath = isGitHubPages ? process.env["BASE_PATH"] || "/Gradebook/" : "/";
 
 export default defineConfig({
   ...(isGitHubPages

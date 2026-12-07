@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Sun, Moon, Download, RotateCcw, BookOpenCheck, Check } from "lucide-react";
+import { Sun, Moon, Monitor, Download, RotateCcw, BookOpenCheck, Check } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useGradebook } from "@/lib/gradebook/context";
@@ -8,7 +8,7 @@ import { resultsCsv, downloadFile } from "@/lib/gradebook/export";
 import { PageHeading, LoadingIndicator } from "./shared";
 import { ConfirmDialog } from "./dialogs";
 export function Settings() {
-  const { data, dark, setDark, mutate } = useGradebook();
+  const { data, appearance, setAppearance, mutate } = useGradebook();
   const [reset, setReset] = useState(false);
   return (
     <>
@@ -40,19 +40,22 @@ export function Settings() {
             <h2>Appearance</h2>
             <p>A workspace that feels right for you.</p>
           </div>
-          <div className="appearance-options">
-            {[
-              { label: "Light", value: false, icon: Sun },
-              { label: "Dark", value: true, icon: Moon },
-            ].map((theme) => (
+          <div className="appearance-options" role="group" aria-label="Workspace appearance">
+            {(
+              [
+                { label: "Light", value: "light", icon: Sun },
+                { label: "Dark", value: "dark", icon: Moon },
+                { label: "System", value: "system", icon: Monitor },
+              ] as const
+            ).map((theme) => (
               <Button
                 key={theme.label}
                 variant="ghost"
-                className={`appearance-option ${dark === theme.value ? "selected" : ""}`}
-                aria-pressed={dark === theme.value}
-                onClick={() => setDark(theme.value)}
+                className={`appearance-option ${appearance === theme.value ? "selected" : ""}`}
+                aria-pressed={appearance === theme.value}
+                onClick={() => setAppearance(theme.value)}
               >
-                <span className={`theme-preview ${theme.value ? "dark-preview" : "light-preview"}`}>
+                <span className={`theme-preview ${theme.value}-preview`}>
                   <span className="preview-sidebar" />
                   <span className="preview-main">
                     <span />
@@ -62,7 +65,7 @@ export function Settings() {
                 <span className="flex items-center gap-2 text-xs">
                   <theme.icon size={14} />
                   {theme.label}
-                  {dark === theme.value && <Check size={14} className="text-primary" />}
+                  {appearance === theme.value && <Check size={14} className="text-primary" />}
                 </span>
               </Button>
             ))}

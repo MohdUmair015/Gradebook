@@ -1,7 +1,5 @@
 import {
   ResponsiveContainer,
-  AreaChart,
-  Area,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -14,6 +12,7 @@ import {
 import { useGradebook } from "@/lib/gradebook/context";
 import {
   studentResult,
+  scoreText,
   overallAverage,
   distribution,
   subjectAverage,
@@ -32,15 +31,16 @@ function ChartTooltip({
   label,
 }: {
   active?: boolean;
-  payload?: Array<{ value?: number | string; name?: string }>;
+  payload?: Array<{ value?: number | string; name?: string; payload?: { detail?: string } }>;
   label?: string | number;
 }) {
   return active && payload?.length ? (
     <div className="chart-tooltip">
-      <strong>{label}</strong>
+      <strong>{payload[0]?.payload?.detail ?? label}</strong>
       {payload.map((p, i) => (
         <p key={i} className="mt-1 text-muted-foreground">
-          {p.name}: {typeof p.value === "number" ? p.value.toFixed(1) : p.value}
+          {p.name}:{" "}
+          {typeof p.value === "number" && p.name !== "Students" ? scoreText(p.value) : p.value}
         </p>
       ))}
     </div>
@@ -49,47 +49,61 @@ function ChartTooltip({
 export function PerformanceChart() {
   const { data } = useGradebook();
   const average = overallAverage(data);
-  const values = data.students
-    .filter((s) => studentResult(s).average !== null)
-    .map((s) => ({ name: s.name.split(" ")[0], average: studentResult(s).average }));
+  const values = data.students.flatMap((student) => {
+    const result = studentResult(student);
+    return result.average === null
+      ? []
+      : [{ name: student.id, detail: `${student.name} · #${student.id}`, average: result.average }];
+  });
+  if (!values.length)
+    return (
+      <p className="empty-state text-muted-foreground">Record a mark to see student averages.</p>
+    );
   return (
     <div className="chart-wrap">
       <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={values} margin={{ top: 5, right: 14, bottom: 0, left: -20 }}>
+        <BarChart
+          accessibilityLayer
+          data={values}
+          margin={{ top: 5, right: 14, bottom: 0, left: -20 }}
+        >
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="4 5" vertical={false} />
           <XAxis
             dataKey="name"
-            tick={{ fontSize: 9, fill: "var(--muted-foreground)" }}
+            tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
             axisLine={false}
             tickLine={false}
-            tickMargin={12}
+            tickFormatter={(id) => `#${id}`}
+            tickMargin={10}
             interval="preserveStartEnd"
           />
           <YAxis
             domain={[0, 100]}
             ticks={[0, 25, 50, 75, 100]}
-            tick={{ fontSize: 9, fill: "var(--muted-foreground)" }}
+            tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
             axisLine={false}
             tickLine={false}
             tickFormatter={(v) => `${v}%`}
           />
-          <Tooltip content={<ChartTooltip />} />
+          <Tooltip content={<ChartTooltip />} cursor={{ fill: "var(--lavender)" }} />
           {average !== null && (
-            <ReferenceLine y={average} stroke="var(--chart-secondary)" strokeDasharray="5 5" />
+            <ReferenceLine
+              isFront
+              y={average}
+              stroke="var(--mint-foreground)"
+              strokeWidth={2}
+              strokeDasharray="5 4"
+            />
           )}
-          <Area
-            type="monotone"
+          <Bar
             dataKey="average"
-            name="Average score (%)"
-            stroke="var(--chart-primary)"
-            strokeWidth={2.5}
-            fill="var(--lavender)"
-            fillOpacity={0.7}
-            dot={{ r: 3, fill: "var(--card)", strokeWidth: 2 }}
-            activeDot={{ r: 5 }}
+            name="Student average"
+            fill="var(--chart-primary)"
+            radius={[4, 4, 0, 0]}
+            maxBarSize={32}
             isAnimationActive={false}
           />
-        </AreaChart>
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );
@@ -99,7 +113,11 @@ export function DistributionChart() {
   return (
     <div className="chart-wrap">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={distribution(data)} margin={{ left: -25, right: 20, top: 10, bottom: 0 }}>
+        <BarChart
+          accessibilityLayer
+          data={distribution(data)}
+          margin={{ left: -25, right: 20, top: 10, bottom: 0 }}
+        >
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="4 5" vertical={false} />
           <XAxis
             dataKey="name"
@@ -134,32 +152,40 @@ export function DistributionChart() {
 export function SubjectComparisonChart() {
   const { data } = useGradebook();
   const values = data.subjects.map((s) => ({
-    name: s.name === "Computer Science" ? "Computing" : s.name,
+    name: s.name,
     average: subjectAverage(data, s.id),
   }));
   return (
     <div className="chart-wrap">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={values} margin={{ left: -24, right: 16, top: 10, bottom: 0 }}>
+        <BarChart
+          accessibilityLayer
+          data={values}
+          margin={{ left: -24, right: 16, top: 10, bottom: 0 }}
+        >
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="4 5" vertical={false} />
           <XAxis
             dataKey="name"
             axisLine={false}
             tickLine={false}
-            tick={{ fontSize: 8, fill: "var(--muted-foreground)" }}
+            tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
             tickMargin={10}
-            interval={0}
+            interval="preserveStartEnd"
+            tickFormatter={(v) =>
+              v === "Computer Science" ? "Computing" : v === "Mathematics" ? "Maths" : v
+            }
           />
           <YAxis
             domain={[0, 100]}
+            tickFormatter={(v) => `${v}%`}
             axisLine={false}
             tickLine={false}
-            tick={{ fontSize: 9, fill: "var(--muted-foreground)" }}
+            tick={{ fontSize: 10, fill: "var(--muted-foreground)" }}
           />
           <Tooltip content={<ChartTooltip />} cursor={false} />
           <Bar
             dataKey="average"
-            name="Average (%)"
+            name="Average"
             radius={[4, 4, 0, 0]}
             maxBarSize={30}
             isAnimationActive={false}

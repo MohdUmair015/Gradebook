@@ -13,6 +13,8 @@ import {
   GraduationCap,
   ArrowUpRight,
   CircleHelp,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
@@ -24,8 +26,9 @@ const navigation = [
   { to: "/results" as const, label: "Results", icon: ChartNoAxesCombined },
 ];
 export function AppShell({ children }: { children: ReactNode }) {
-  const path = useRouterState({ select: (s) => s.location.pathname });
+  const path = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, "") || "/" });
   const [open, setOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const [help, setHelp] = useState(false);
   const [mobile, setMobile] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -42,6 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => {
     if (!open || !mobile) return;
+    const opener = menuRef.current;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusable = () =>
@@ -70,22 +74,30 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", onKey);
-      menuRef.current?.focus();
+      opener?.focus();
     };
   }, [open, mobile]);
   const current = navigation.find((n) => n.to === path)?.label ?? "Settings";
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
       {open && <div className="drawer-backdrop" onClick={() => setOpen(false)} />}
       <aside
         ref={sidebarRef}
+        id="workspace-sidebar"
         className={`sidebar ${open ? "is-open" : ""}`}
         aria-label="Main navigation"
         role={mobile && open ? "dialog" : undefined}
         aria-modal={mobile && open ? true : undefined}
         inert={mobile && !open}
       >
-        <Link to="/" className="brand" onClick={() => setOpen(false)}>
+        <Link
+          to="/"
+          className="brand"
+          aria-label="Gradebook overview"
+          title="Gradebook overview"
+          onClick={() => setOpen(false)}
+        >
           <span className="brand-mark">
             <BookOpenCheck size={23} />
           </span>
@@ -97,6 +109,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className="drawer-close"
           variant="ghost"
           size="icon"
+          title="Close navigation"
           aria-label="Close navigation"
           onClick={() => setOpen(false)}
         >
@@ -111,7 +124,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               asChild
               className={`nav-item ${path === n.to ? "active" : ""}`}
             >
-              <Link to={n.to} onClick={() => setOpen(false)}>
+              <Link
+                to={n.to}
+                aria-label={n.label}
+                title={collapsed ? n.label : undefined}
+                onClick={() => setOpen(false)}
+              >
                 <n.icon size={20} />
                 <span>{n.label}</span>
                 {path === n.to && <span className="active-dot" />}
@@ -139,7 +157,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             asChild
             className={`nav-item ${path === "/settings" ? "active" : ""}`}
           >
-            <Link to="/settings" onClick={() => setOpen(false)}>
+            <Link
+              to="/settings"
+              aria-label="Settings"
+              title={collapsed ? "Settings" : undefined}
+              onClick={() => setOpen(false)}
+            >
               <Settings size={20} />
               <span>Settings</span>
             </Link>
@@ -157,11 +180,25 @@ export function AppShell({ children }: { children: ReactNode }) {
               variant="ghost"
               size="icon"
               className="mobile-menu"
+              aria-controls="workspace-sidebar"
+              title="Open navigation"
               aria-label="Open navigation"
               aria-expanded={open}
               onClick={() => setOpen(true)}
             >
               <Menu />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="desktop-menu"
+              aria-controls="workspace-sidebar"
+              aria-expanded={!collapsed}
+              title={toggleLabel}
+              aria-label={toggleLabel}
+              onClick={() => setCollapsed(!collapsed)}
+            >
+              {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
             </Button>
             <span className="breadcrumb-home">Workspace</span>
             <span className="breadcrumb-divider">/</span>
@@ -182,7 +219,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <CircleHelp size={19} />
             </Button>
             <span className="topbar-separator" />
-            <Link to="/settings" className="user-avatar" aria-label="Open workspace settings">
+            <Link
+              to="/settings"
+              className="user-avatar"
+              title="Open workspace settings"
+              aria-label="Open workspace settings"
+            >
               GB
             </Link>
           </div>

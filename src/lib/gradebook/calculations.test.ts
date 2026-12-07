@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   studentResult,
+  bulkMarksDraft,
   validateStudent,
   validateMarks,
   validateSubject,
@@ -42,6 +43,7 @@ describe("Academic rules", () => {
     expect(validateMarks("81.5")).toBeNull();
     expect(validateMarks("-1")).not.toBeNull();
     expect(validateMarks("101")).not.toBeNull();
+    expect(validateMarks("0x10")).not.toBeNull();
     expect(validateMarks("abc")).not.toBeNull();
     expect(validateMarks("")).not.toBeNull();
   });
@@ -69,6 +71,48 @@ describe("Academic rules", () => {
     await gradebookService.reset();
     const data = await gradebookService.assignSubjects("001", ["science"]);
     expect(data.students.find((s) => s.id === "001")?.marks).toEqual({ science: 88 });
+    await gradebookService.reset();
+  });
+});
+
+describe("Bulk marks", () => {
+  it("previews zero, decimals and blank fields using the saved scores", () => {
+    const draft = bulkMarksDraft(student, { math: " ", science: "0", english: "80.5" });
+    expect(draft.errors).toEqual({});
+    expect(draft.updates).toEqual({ science: 0, english: 80.5 });
+    expect(draft.result).toMatchObject({ recorded: 3, total: 80.5, complete: true });
+    expect(student.marks).toEqual({ math: 0, science: 80 });
+  });
+  it("keeps missing scores missing and ignores unchanged fields", () => {
+    const draft = bulkMarksDraft(student, { english: "", science: "80", math: "0" });
+    expect(draft.updates).toEqual({});
+    expect(draft.result.average).toBe(40);
+  });
+  it("rejects invalid batches atomically, including unenrolled subjects", async () => {
+    const before = await gradebookService.reset();
+    for (const draft of [
+      { math: "0", science: "101" },
+      { math: "0", other: "10" },
+    ]) {
+      await expect(
+        gradebookService.saveMarks("001", draft as Record<string, string>),
+      ).rejects.toThrow();
+      expect(await gradebookService.list()).toEqual(before);
+    }
+  });
+  it("saves multiple changes while preserving blank and unedited marks", async () => {
+    await gradebookService.reset();
+    const data = await gradebookService.saveMarks("011", {
+      math: "",
+      english: "0",
+      history: "100",
+    });
+    expect(data.students.find((s) => s.id === "011")?.marks).toEqual({
+      math: 73,
+      science: 78,
+      english: 0,
+      history: 100,
+    });
     await gradebookService.reset();
   });
 });

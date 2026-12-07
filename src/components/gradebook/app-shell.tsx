@@ -1,0 +1,211 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useRouterState } from "@tanstack/react-router";
+import {
+  BookOpenCheck,
+  LayoutDashboard,
+  UsersRound,
+  BookOpen,
+  ClipboardPenLine,
+  ChartNoAxesCombined,
+  Settings,
+  Menu,
+  X,
+  GraduationCap,
+  ArrowUpRight,
+  CircleHelp,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+const navigation = [
+  { to: "/" as const, label: "Overview", icon: LayoutDashboard },
+  { to: "/students" as const, label: "Students", icon: UsersRound },
+  { to: "/subjects" as const, label: "Subjects", icon: BookOpen },
+  { to: "/marks" as const, label: "Marks", icon: ClipboardPenLine },
+  { to: "/results" as const, label: "Results", icon: ChartNoAxesCombined },
+];
+export function AppShell({ children }: { children: ReactNode }) {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const [open, setOpen] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 800px)");
+    const update = () => {
+      setMobile(query.matches);
+      if (!query.matches) setOpen(false);
+    };
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (!open || !mobile) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusable = () =>
+      Array.from(
+        sidebarRef.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? [],
+      );
+    focusable()[0]?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const items = focusable();
+      const first = items[0];
+      const last = items.at(-1);
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKey);
+      menuRef.current?.focus();
+    };
+  }, [open, mobile]);
+  const current = navigation.find((n) => n.to === path)?.label ?? "Settings";
+  return (
+    <div className="app-shell">
+      {open && <div className="drawer-backdrop" onClick={() => setOpen(false)} />}
+      <aside
+        ref={sidebarRef}
+        className={`sidebar ${open ? "is-open" : ""}`}
+        aria-label="Main navigation"
+        role={mobile && open ? "dialog" : undefined}
+        aria-modal={mobile && open ? true : undefined}
+        inert={mobile && !open}
+      >
+        <Link to="/" className="brand" onClick={() => setOpen(false)}>
+          <span className="brand-mark">
+            <BookOpenCheck size={23} />
+          </span>
+          <span>
+            Gradebook<span className="brand-dot">.</span>
+          </span>
+        </Link>
+        <Button
+          className="drawer-close"
+          variant="ghost"
+          size="icon"
+          aria-label="Close navigation"
+          onClick={() => setOpen(false)}
+        >
+          <X />
+        </Button>
+        <div className="workspace-label">YOUR WORKSPACE</div>
+        <nav>
+          {navigation.map((n) => (
+            <Button
+              key={n.to}
+              variant="ghost"
+              asChild
+              className={`nav-item ${path === n.to ? "active" : ""}`}
+            >
+              <Link to={n.to} onClick={() => setOpen(false)}>
+                <n.icon size={20} />
+                <span>{n.label}</span>
+                {path === n.to && <span className="active-dot" />}
+              </Link>
+            </Button>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="sidebar-note">
+            <span className="note-icon">
+              <GraduationCap size={25} />
+            </span>
+            <h3>
+              A little progress,
+              <br />
+              every day.
+            </h3>
+            <p>Every student. Every step forward.</p>
+            <Link to="/results" onClick={() => setOpen(false)}>
+              See your class progress <ArrowUpRight size={14} />
+            </Link>
+          </div>
+          <Button
+            variant="ghost"
+            asChild
+            className={`nav-item ${path === "/settings" ? "active" : ""}`}
+          >
+            <Link to="/settings" onClick={() => setOpen(false)}>
+              <Settings size={20} />
+              <span>Settings</span>
+            </Link>
+          </Button>
+          <div className="sidebar-footer">
+            <span className="demo-dot" /> Demo workspace <span>v1.0</span>
+          </div>
+        </div>
+      </aside>
+      <div className="app-main" inert={mobile && open}>
+        <header className="topbar">
+          <div className="breadcrumb">
+            <Button
+              ref={menuRef}
+              variant="ghost"
+              size="icon"
+              className="mobile-menu"
+              aria-label="Open navigation"
+              aria-expanded={open}
+              onClick={() => setOpen(true)}
+            >
+              <Menu />
+            </Button>
+            <span className="breadcrumb-home">Workspace</span>
+            <span className="breadcrumb-divider">/</span>
+            <strong>{current}</strong>
+          </div>
+          <div className="topbar-right">
+            <span className="term">
+              <span className="demo-dot" />
+              Academic year 2026–27
+            </span>
+            <Button
+              size="icon"
+              variant="ghost"
+              title="About this workspace"
+              aria-label="About this workspace"
+              onClick={() => setHelp(true)}
+            >
+              <CircleHelp size={19} />
+            </Button>
+            <span className="topbar-separator" />
+            <Link to="/settings" className="user-avatar" aria-label="Open workspace settings">
+              GB
+            </Link>
+          </div>
+        </header>
+        <main className="page-content">{children}</main>
+        <footer className="page-footer">
+          <span>Made for meaningful progress.</span>
+          <span>
+            Gradebook <span className="brand-dot">♥</span>
+          </span>
+        </footer>
+      </div>
+      <Dialog open={help} onOpenChange={setHelp}>
+        <DialogContent>
+          <DialogTitle>Your Gradebook workspace</DialogTitle>
+          <DialogDescription>A friendly place for every student’s progress.</DialogDescription>
+          <p className="text-sm text-muted-foreground">
+            This is a fictional demo workspace. Changes stay available while the app is open and are
+            not saved after a reload. Export your records from Settings before leaving.
+          </p>
+          <Button onClick={() => setHelp(false)}>Got it</Button>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

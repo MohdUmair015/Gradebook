@@ -1,0 +1,171 @@
+import { ArrowUpRight, MoreHorizontal, Eye, Pencil, Trash2, BookOpen } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu";
+import type { Student } from "@/lib/gradebook/types";
+import { studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { StudentIdentity, Status, EmptyState } from "./shared";
+interface Props {
+  students: Student[];
+  mode?: "recent" | "directory" | "results";
+  onView: (s: Student) => void;
+  onEdit?: (s: Student) => void;
+  onDelete?: (s: Student) => void;
+  onAssign?: (s: Student) => void;
+}
+export function StudentTable({
+  students,
+  mode = "directory",
+  onView,
+  onEdit,
+  onDelete,
+  onAssign,
+}: Props) {
+  const actions = (s: Student) =>
+    mode === "recent" ? (
+      <Button
+        variant="ghost"
+        size="icon"
+        title={`View ${s.name}`}
+        aria-label={`View ${s.name}`}
+        onClick={() => onView(s)}
+      >
+        <ArrowUpRight size={16} />
+      </Button>
+    ) : (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={`Actions for ${s.name}`}>
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => onView(s)}>
+            <Eye />
+            View {mode === "results" ? "result" : "student"}
+          </DropdownMenuItem>
+          {onEdit && (
+            <DropdownMenuItem onSelect={() => onEdit(s)}>
+              <Pencil />
+              Edit student
+            </DropdownMenuItem>
+          )}
+          {onAssign && (
+            <DropdownMenuItem onSelect={() => onAssign(s)}>
+              <BookOpen />
+              Manage subjects
+            </DropdownMenuItem>
+          )}
+          {onDelete && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-destructive" onSelect={() => onDelete(s)}>
+                <Trash2 />
+                Delete student
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  if (!students.length) return <EmptyState />;
+  return (
+    <>
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th>STUDENT NAME</th>
+            <th>STUDENT ID</th>
+            <th>{mode === "results" ? "RECORDED SUBJECTS" : "SUBJECTS"}</th>
+            {mode === "results" && <th>TOTAL MARKS</th>}
+            <th>AVERAGE SCORE</th>
+            <th>
+              {mode === "recent" ? "STATUS" : mode === "results" ? "RESULT STATUS" : "ADDED ON"}
+            </th>
+            <th>
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {students.map((s, i) => {
+            const r = studentResult(s);
+            return (
+              <tr key={s.id}>
+                <td>
+                  <Button
+                    variant="link"
+                    className="h-auto p-0 text-foreground hover:no-underline"
+                    onClick={() => onView(s)}
+                  >
+                    <StudentIdentity student={s} index={i} />
+                  </Button>
+                </td>
+                <td>
+                  <span className="id-text">#{s.id}</span>
+                </td>
+                <td>
+                  {mode === "results" ? (
+                    `${r.recorded} of ${r.enrolled}`
+                  ) : (
+                    <span className="pill tone-lavender">{r.enrolled} subjects</span>
+                  )}
+                </td>
+                {mode === "results" && (
+                  <td>
+                    {r.total} <span className="text-muted-foreground">/ {r.recorded * 100}</span>
+                  </td>
+                )}
+                <td className="font-semibold">{scoreText(r.average)}</td>
+                <td>
+                  {mode === "directory" ? (
+                    <span className="id-text">
+                      {new Date(s.addedAt).toLocaleDateString("en-GB", {
+                        day: "2-digit",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </span>
+                  ) : (
+                    <Status student={s} />
+                  )}
+                </td>
+                <td>{actions(s)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className="mobile-student-list">
+        {students.map((s, i) => {
+          const r = studentResult(s);
+          return (
+            <div className="mobile-record" key={s.id}>
+              <Button
+                variant="link"
+                className="h-auto p-0 text-foreground hover:no-underline"
+                onClick={() => onView(s)}
+              >
+                <StudentIdentity student={s} index={i} showId />
+              </Button>
+              <div className="mobile-record-right">
+                <div className="text-right">
+                  <strong className="text-xs">{scoreText(r.average)}</strong>
+                  <div className="record-mobile-detail">
+                    {r.recorded}/{r.enrolled} recorded
+                  </div>
+                </div>
+                {actions(s)}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}

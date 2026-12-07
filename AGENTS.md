@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Application architecture
+- Keep Gradebook browser-only: typed mock records and replaceable async data access live in `src/lib/gradebook`; a shared React provider synchronizes all pages without persistent storage, keeping the later Python API integration isolated.
+- Centralize validation and academic calculations in `calculations.ts`, with concrete rule tests next to it, so results consistently exclude missing marks and preserve zero scores.
+- Use separate TanStack leaf routes for each workspace page; keep the shared navigation and provider in the root shell so records survive client-side navigation.
+- Define semantic visual tokens and responsive styles in `src/styles.css`; use the shared Button and Radix dialogs for consistent accessible interactions.

@@ -1,0 +1,227 @@
+import sqlite3
+
+import pytest
+
+from database import connect_database, initialize_database, transaction
+from service import (
+    assign_subjects,
+    delete_mark,
+    delete_student,
+    delete_subject,
+    get_gradebook_data,
+    get_gradebook_response,
+    load_demo_data,
+    save_mark,
+    save_marks,
+    save_student,
+    save_subject,
+)
+from validation import GradebookError
+
+
+def test_student_crud_and_id_change_preserves_records(db_path):
+    with transaction(db_path, write=True) as conn:
+        math_id = save_subject(conn, "Mathematics")
+        save_student(conn, " 001 ", "  Aarav Sharma ")
+        assign_subjects(conn, "001", [math_id])
+        save_mark(conn, "001", math_id, 92)
+
+        before = get_gradebook_data(conn)["students"][0]
+        assert before["id"] == "001"
+        assert before["name"] == "Aarav Sharma"
+        original_added_at = before["addedAt"]
+
+        save_student(conn, "009", "Aarav S.", original_id="001")
+        after = get_gradebook_data(conn)["students"][0]
+        assert after["id"] == "009"
+        assert after["name"] == "Aarav S."
+        assert after["addedAt"] == original_added_at
+        assert after["subjectIds"] == [math_id]
+        assert after["marks"] == {math_id: 92.0}
+
+        with pytest.raises(GradebookError) as dup_err:
+            save_student(conn, "009", "Another")
+        assert dup_err.value.status == 409
+
+        save_student(conn, "010", "Second Student")
+        with pytest.raises(GradebookError) as conflict_err:
+            save_student(conn, "009", "Second Student", original_id="010")
+        assert conflict_err.value.status == 409
+
+        delete_student(conn, "009")
+        assert [s["id"] for s in get_gradebook_data(conn)["students"]] == ["010"]
+
+        with pytest.raises(GradebookError) as missing_err:
+            delete_student(conn, "999")
+        assert missing_err.value.status == 404
+
+
+def test_subject_crud_and_cascade_delete(db_path):
+    with transaction(db_path, write=True) as conn:
+        subj_id = save_subject(conn, "Mathematics")
+        with pytest.raises(GradebookError) as empty_err:
+            save_subject(conn, "   ")
+        assert empty_err.value.status == 400
+
+        with pytest.raises(GradebookError) as dup_err:
+            save_subject(conn, "MATHEMATICS")
+        assert dup_err.value.status == 409
+
+        edited_id = save_subject(conn, "Applied Mathematics", original_id=subj_id)
+        assert edited_id == subj_id
+
+        save_student(conn, "001", "Aarav")
+        assign_subjects(conn, "001", [subj_id])
+        save_mark(conn, "001", subj_id, 80)
+
+        subject = get_gradebook_data(conn)["subjects"][0]
+        assert subject == {
+            "id": subj_id,
+            "name": "Applied Mathematics",
+            "area": "Academic subject",
+            "color": "lavender",
+        }
+
+        delete_subject(conn, subj_id)
+        data = get_gradebook_data(conn)
+        assert data["subjects"] == []
+        assert data["students"][0]["subjectIds"] == []
+        assert data["students"][0]["marks"] == {}
+
+
+def test_enrollment_ordering_reassignment_and_atomic_validation(db_path):
+    with transaction(db_path, write=True) as conn:
+        s1 = save_subject(conn, "Math")
+        s2 = save_subject(conn, "Science")
+        s3 = save_subject(conn, "History")
+        save_student(conn, "001", "Aarav")
+
+        assign_subjects(conn, "001", [s2, s1, s3])
+        save_mark(conn, "001", s1, 88)
+        save_mark(conn, "001", s2, 77)
+        save_mark(conn, "001", s3, 66)
+
+        # Reorder and remove s3 while retaining s1 and s2 marks
+        assign_subjects(conn, "001", [s1, s2])
+        student = get_gradebook_data(conn)["students"][0]
+        assert student["subjectIds"] == [s1, s2]
+        assert student["marks"] == {s1: 88.0, s2: 77.0}
+
+        # Reject duplicate or nonexistent without modifying current enrollments
+        with pytest.raises(GradebookError):
+            assign_subjects(conn, "001", [s1, s1])
+        with pytest.raises(GradebookError):
+            assign_subjects(conn, "001", [s1, "nonexistent"])
+        assert get_gradebook_data(conn)["students"][0]["subjectIds"] == [s1, s2]
+
+        # Empty list removes all enrollments and marks
+        assign_subjects(conn, "001", [])
+        student = get_gradebook_data(conn)["students"][0]
+        assert student["subjectIds"] == []
+        assert student["marks"] == {}
+
+
+def test_marks_and_bulk_marks_atomicity_and_deletion(db_path):
+    with transaction(db_path, write=True) as conn:
+        s1 = save_subject(conn, "Math")
+        s2 = save_subject(conn, "Science")
+        s3 = save_subject(conn, "History")
+        save_student(conn, "001", "Aarav")
+        assign_subjects(conn, "001", [s1, s2])
+
+        save_mark(conn, "001", s1, 0)
+        save_mark(conn, "001", s2, 95.5)
+
+        # Blank preserves existing mark; zero remains present
+        save_marks(conn, "001", {s1: "", s2: 100})
+        marks = get_gradebook_data(conn)["students"][0]["marks"]
+        assert marks == {s1: 0.0, s2: 100.0}
+
+        # Blank for non-enrolled subject is rejected
+        with pytest.raises(GradebookError):
+            save_marks(conn, "001", {s3: ""})
+
+        # Invalid value in batch rejects entire batch without partial write
+        with pytest.raises(GradebookError):
+            save_marks(conn, "001", {s1: 55, s2: 105})
+        assert get_gradebook_data(conn)["students"][0]["marks"] == {s1: 0.0, s2: 100.0}
+
+        # Explicit deletion removes recorded mark
+        delete_mark(conn, "001", s1)
+        assert get_gradebook_data(conn)["students"][0]["marks"] == {s2: 100.0}
+
+        with pytest.raises(GradebookError) as missing_mark:
+            delete_mark(conn, "001", s1)
+        assert missing_mark.value.status == 404
+
+
+def test_database_constraints_persistence_and_rollback(db_path):
+    conn = connect_database(db_path)
+    try:
+        fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
+        assert fk == 1
+
+        # Cannot insert mark without enrollment
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO marks (student_id, subject_id, score) VALUES ('001', 'math', 50)"
+            )
+    finally:
+        conn.close()
+
+    with transaction(db_path, write=True) as conn:
+        s1 = save_subject(conn, "Math")
+        save_student(conn, "001", "Aarav")
+        assign_subjects(conn, "001", [s1])
+
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                "INSERT INTO marks (student_id, subject_id, score) VALUES (?, ?, ?)",
+                ("001", s1, 101),
+            )
+
+    # Deliberately induced failure rolls back transaction
+    with pytest.raises(RuntimeError):
+        with transaction(db_path, write=True) as conn:
+            save_mark(conn, "001", s1, 88)
+            raise RuntimeError("Simulated crash")
+
+    with transaction(db_path, write=False) as conn:
+        assert get_gradebook_data(conn)["students"][0]["marks"] == {}
+
+    # Re-initializing does not overwrite existing records
+    initialize_database(db_path)
+    with transaction(db_path, write=False) as conn:
+        assert len(get_gradebook_data(conn)["students"]) == 1
+
+
+def test_demo_seeding_reset_and_rollback(db_path, demo_fixture):
+    with transaction(db_path, write=True) as conn:
+        with pytest.raises(GradebookError) as disabled_err:
+            load_demo_data(conn, demo_fixture, demo_enabled=False)
+        assert disabled_err.value.status == 403
+
+        load_demo_data(conn, demo_fixture, demo_enabled=True, reset=False)
+        summary = get_gradebook_response(conn)["analytics"]
+        assert summary["totalStudents"] == 12
+        assert summary["totalSubjects"] == 6
+        assert summary["recordedMarks"] == 57
+        assert summary["completeResults"] == 8
+        assert summary["studentsWithMarks"] == 11
+        assert round(summary["overallAverage"], 1) == 85.5
+
+        with pytest.raises(GradebookError) as nonempty_err:
+            load_demo_data(conn, demo_fixture, demo_enabled=True, reset=False)
+        assert nonempty_err.value.status == 409
+
+    # Failed reset rolls back deletions and preserves existing data
+    bad_fixture = {
+        "subjects": [{"id": "bad", "name": "Bad", "area": "Area", "color": "invalid_color"}],
+        "students": [],
+    }
+    with pytest.raises(GradebookError):
+        with transaction(db_path, write=True) as conn:
+            load_demo_data(conn, bad_fixture, demo_enabled=True, reset=True)
+
+    with transaction(db_path, write=False) as conn:
+        assert len(get_gradebook_data(conn)["students"]) == 12

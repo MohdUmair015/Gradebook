@@ -1,0 +1,126 @@
+{
+  "subjects": [
+    {
+      "id": "math",
+      "name": "Mathematics",
+      "area": "Numbers & problem solving",
+      "color": "lavender"
+    },
+    {
+      "id": "science",
+      "name": "Science",
+      "area": "Discovery & exploration",
+      "color": "mint"
+    },
+    {
+      "id": "english",
+      "name": "English",
+      "area": "Language & literature",
+      "color": "pink"
+    },
+    {
+      "id": "history",
+      "name": "History",
+      "area": "People & the past",
+      "color": "peach"
+    },
+    {
+      "id": "geography",
+      "name": "Geography",
+      "area": "Our world & environment",
+      "color": "blue"
+    },
+    {
+      "id": "computer",
+      "name": "Computer Science",
+      "area": "Technology & innovation",
+      "color": "yellow"
+    }
+  ],
+  "students": [
+    {
+      "id": "001",
+      "name": "Aarav Sharma",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 92, "science": 88, "english": 85, "history": 79, "geography": 90, "computer": 95 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "002",
+      "name": "Olivia Bennett",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 85, "science": 91, "english": 94, "history": 88, "geography": 82, "computer": 90 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "003",
+      "name": "Ethan Williams",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 76, "science": 82, "english": 80, "history": 73, "geography": 85, "computer": 88 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "004",
+      "name": "Ananya Patel",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 95, "science": 93, "english": 90, "history": 88, "geography": 91, "computer": 97 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "005",
+      "name": "Noah Johnson",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 68, "science": 75, "english": 72, "history": 80, "geography": 77, "computer": 82 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "006",
+      "name": "Sofia Martinez",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 88, "science": 85, "english": 96, "history": 92, "geography": 89, "computer": 86 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "007",
+      "name": "Liam Anderson",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 82, "science": 79, "english": 84, "history": 76, "geography": 80, "computer": 91 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "008",
+      "name": "Isabella Chen",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 91, "science": 96, "english": 89, "history": 85, "geography": 94, "computer": 92 },
+      "addedAt": "2026-12-01T09:00:00Z"
+    },
+    {
+      "id": "009",
+      "name": "Arjun Mehta",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 78, "science": 84, "english": 81, "history": 87 },
+      "addedAt": "2026-12-04T09:00:00Z"
+    },
+    {
+      "id": "010",
+      "name": "Emma Thompson",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 87, "science": 90, "english": 92 },
+      "addedAt": "2026-12-05T09:00:00Z"
+    },
+    {
+      "id": "011",
+      "name": "Lucas Wilson",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": { "math": 73, "science": 78 },
+      "addedAt": "2026-12-06T09:00:00Z"
+    },
+    {
+      "id": "012",
+      "name": "Mia Robinson",
+      "subjectIds": ["math", "science", "english", "history", "geography", "computer"],
+      "marks": {},
+      "addedAt": "2026-12-07T09:00:00Z"
+    }
+  ]
+}

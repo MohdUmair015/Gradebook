@@ -15,11 +15,12 @@ from validation import (
 def test_validate_student_id_preserves_leading_zeros_and_trims():
     assert validate_student_id("001") == "001"
     assert validate_student_id("  0042 ") == "0042"
+    assert validate_student_id("0" * 32) == "0" * 32
 
 
 @pytest.mark.parametrize(
     "bad_id",
-    [1, 0, True, None, "", "   ", "-1", "12a", "abc", "1.5", "१२३", "٠١٢"],
+    [1, 0, True, None, "", "   ", "-1", "12a", "abc", "1.5", "१२३", "٠١٢", "0" * 33],
 )
 def test_validate_student_id_rejects_invalid_values(bad_id):
     with pytest.raises(GradebookError):
@@ -28,9 +29,16 @@ def test_validate_student_id_rejects_invalid_values(bad_id):
 
 def test_validate_name_trims_and_preserves_capitalization():
     assert validate_name("  d'Artagnan McDonald  ", "Student name") == "d'Artagnan McDonald"
+    assert validate_name("José-María O'Connor", "Student name") == "José-María O'Connor"
+    assert validate_name("Åsa Lindqvist", "Student name") == "Åsa Lindqvist"
+    assert validate_name("李明", "Student name") == "李明"
+    assert validate_name("A" * 120, "Student name") == "A" * 120
 
 
-@pytest.mark.parametrize("bad_name", ["", "   ", "\t\n", None, 123])
+@pytest.mark.parametrize(
+    "bad_name",
+    ["", "   ", "\t\n", None, 123, "A" * 121, "Aarav\x00", "Aarav\nSharma", "Aarav\x7f", "Bad\ud800"],
+)
 def test_validate_name_rejects_empty_or_non_string(bad_name):
     with pytest.raises(GradebookError):
         validate_name(bad_name)

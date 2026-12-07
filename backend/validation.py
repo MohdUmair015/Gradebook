@@ -17,6 +17,7 @@ class GradebookError(Exception):
 
 
 ID_PATTERN = re.compile(r"[0-9]+")
+MAX_STUDENT_ID_LENGTH = 32
 
 MARK_PATTERN = re.compile(
     r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)"
@@ -33,10 +34,15 @@ def validate_student_id(value):
     if not ID_PATTERN.fullmatch(value):
         raise GradebookError("Student ID must contain only digits.")
 
+    if len(value) > MAX_STUDENT_ID_LENGTH:
+        raise GradebookError(
+            f"Student ID cannot exceed {MAX_STUDENT_ID_LENGTH} digits."
+        )
+
     return value
 
 
-def validate_name(value, label="Name"):
+def validate_name(value, label="Name", max_length=120):
     if not isinstance(value, str):
         raise GradebookError(f"{label} must be a string.")
 
@@ -44,6 +50,22 @@ def validate_name(value, label="Name"):
 
     if not value:
         raise GradebookError(f"{label} cannot be empty.")
+
+    if len(value) > max_length:
+        raise GradebookError(
+            f"{label} cannot exceed {max_length} characters."
+        )
+
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise GradebookError(
+            f"{label} contains invalid control characters."
+        )
+
+    try:
+        value.encode("utf-8")
+
+    except UnicodeEncodeError:
+        raise GradebookError(f"{label} contains invalid Unicode.")
 
     return value
 

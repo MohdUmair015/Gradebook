@@ -1,3 +1,10 @@
+CREATE TABLE IF NOT EXISTS database_metadata (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    mode TEXT NOT NULL
+        CHECK (mode IN ('standard', 'demo'))
+);
+
+
 CREATE TABLE IF NOT EXISTS students (
     id TEXT PRIMARY KEY NOT NULL
         CHECK (

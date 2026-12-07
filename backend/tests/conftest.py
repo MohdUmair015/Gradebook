@@ -15,7 +15,14 @@ from database import initialize_database
 @pytest.fixture()
 def db_path(tmp_path):
     path = tmp_path / "gradebook.sqlite3"
-    initialize_database(str(path))
+    initialize_database(str(path), demo_enabled=False)
+    return str(path)
+
+
+@pytest.fixture()
+def demo_db_path(tmp_path):
+    path = tmp_path / "demo.sqlite3"
+    initialize_database(str(path), demo_enabled=True)
     return str(path)
 
 
@@ -43,11 +50,11 @@ def client(app):
 
 
 @pytest.fixture()
-def demo_app(db_path):
+def demo_app(demo_db_path):
     return create_app(
         {
             "TESTING": True,
-            "DATABASE_PATH": db_path,
+            "DATABASE_PATH": demo_db_path,
             "ALLOWED_ORIGINS": ["http://localhost:5173", "http://127.0.0.1:5173"],
             "DEMO_MODE": True,
         }

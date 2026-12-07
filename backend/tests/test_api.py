@@ -1,6 +1,9 @@
+import logging
 import sqlite3
 
-from app import create_app
+import pytest
+
+from app import BACKEND_DIR, create_app, parse_allowed_origins, parse_bool
 
 
 def test_health_endpoint_ok_and_unavailable(tmp_path):
@@ -13,6 +16,26 @@ def test_health_endpoint_ok_and_unavailable(tmp_path):
     assert res.get_json() == {"status": "unavailable"}
 
 
+def test_in_memory_and_invalid_config_rejected(monkeypatch):
+    with pytest.raises(ValueError):
+        create_app({"DATABASE_PATH": ":memory:"})
+
+    with pytest.raises(ValueError):
+        parse_bool("maybe")
+
+    monkeypatch.setenv("GRADEBOOK_DEMO_MODE", "invalid")
+    with pytest.raises(ValueError):
+        create_app()
+
+    monkeypatch.delenv("GRADEBOOK_DEMO_MODE", raising=False)
+    monkeypatch.delenv("GRADEBOOK_DATABASE_PATH", raising=False)
+    std_app = create_app()
+    assert std_app.config["DATABASE_PATH"] == str((BACKEND_DIR / "instance/gradebook.sqlite3").resolve())
+
+    demo_default_app = create_app({"DEMO_MODE": True})
+    assert demo_default_app.config["DATABASE_PATH"] == str((BACKEND_DIR / "instance/demo.sqlite3").resolve())
+
+
 def test_full_api_lifecycle_and_persistence(client, db_path):
     health = client.get("/health")
     assert health.status_code == 200
@@ -21,6 +44,7 @@ def test_full_api_lifecycle_and_persistence(client, db_path):
     # Initial empty gradebook
     res = client.get("/api/v1/gradebook")
     assert res.status_code == 200
+    assert res.headers.get("Cache-Control") == "no-store"
     assert res.get_json()["data"] == {"students": [], "subjects": []}
 
     # Create student with leading zeros
@@ -81,10 +105,11 @@ def test_full_api_lifecycle_and_persistence(client, db_path):
     assert res.get_json()["data"]["students"] == []
 
 
-def test_api_error_handling_validation_and_cors(client):
+def test_api_error_handling_validation_and_cache_control(client):
     # Numeric student ID rejected
     res = client.post("/api/v1/students", json={"id": 1, "name": "Aarav"})
     assert res.status_code == 400
+    assert res.headers.get("Cache-Control") == "no-store"
     assert res.get_json()["error"]["code"] == "validation_error"
 
     # Malformed JSON
@@ -94,11 +119,13 @@ def test_api_error_handling_validation_and_cors(client):
         content_type="application/json",
     )
     assert res.status_code == 400
+    assert res.headers.get("Cache-Control") == "no-store"
     assert res.get_json()["error"]["code"] == "invalid_json"
 
     # Unsupported media type
     res = client.post("/api/v1/students", data="plain text", content_type="text/plain")
     assert res.status_code == 415
+    assert res.headers.get("Cache-Control") == "no-store"
 
     # Missing / unexpected fields
     res = client.post("/api/v1/students", json={"id": "001"})
@@ -116,24 +143,106 @@ def test_api_error_handling_validation_and_cors(client):
         content_type="application/json",
     )
     assert res.status_code == 413
+    assert res.headers.get("Cache-Control") == "no-store"
 
     # 404 & 405
-    assert client.get("/api/v1/unknown").status_code == 404
-    assert client.patch("/api/v1/students").status_code == 405
+    not_found = client.get("/api/v1/unknown")
+    assert not_found.status_code == 404
+    assert not_found.headers.get("Cache-Control") == "no-store"
+
+    method_not_allowed = client.patch("/api/v1/students")
+    assert method_not_allowed.status_code == 405
+    assert method_not_allowed.headers.get("Cache-Control") == "no-store"
 
     # Demo disabled by default (403)
     res = client.post("/api/v1/demo/reset")
     assert res.status_code == 403
+    assert res.headers.get("Cache-Control") == "no-store"
 
-    # CORS allowed vs disallowed
-    allowed = client.get("/api/v1/gradebook", headers={"Origin": "http://localhost:5173"})
+
+def test_cors_exact_origin_matching_and_preflight(tmp_path):
+    assert parse_allowed_origins(
+        "http://localhost:80, https://example.com:443, http://[::1]:5173"
+    ) == ["http://localhost", "https://example.com", "http://[::1]:5173"]
+
+    for bad_origin in [
+        "*",
+        "https://*.example.com",
+        "https://{sub}.example.com",
+        "https://example.com\\",
+        "http://user:pass@localhost:5173",
+        "http://localhost:5173/path",
+        "http://localhost:5173?x=1",
+        "http://localhost:5173#frag",
+        "http://localhost:99999",
+        "ftp://localhost:5173",
+    ]:
+        with pytest.raises(ValueError):
+            parse_allowed_origins(bad_origin)
+
+    from database import initialize_database
+
+    db = str(tmp_path / "cors.sqlite3")
+    initialize_database(db, demo_enabled=False)
+    cors_app = create_app(
+        {
+            "TESTING": True,
+            "DATABASE_PATH": db,
+            "ALLOWED_ORIGINS": [
+                "http://localhost:5173",
+                "https://app.example.com:443",
+                "http://[::1]:5173",
+            ],
+        }
+    )
+    cors_client = cors_app.test_client()
+
+    allowed = cors_client.get("/api/v1/gradebook", headers={"Origin": "http://localhost:5173"})
     assert allowed.headers.get("Access-Control-Allow-Origin") == "http://localhost:5173"
 
-    disallowed = client.get("/api/v1/gradebook", headers={"Origin": "https://evil.example"})
+    ipv6 = cors_client.get("/api/v1/gradebook", headers={"Origin": "http://[::1]:5173"})
+    assert ipv6.headers.get("Access-Control-Allow-Origin") == "http://[::1]:5173"
+
+    preflight = cors_client.options(
+        "/api/v1/students",
+        headers={
+            "Origin": "https://app.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("Access-Control-Allow-Origin") == "https://app.example.com"
+
+    disallowed = cors_client.get("/api/v1/gradebook", headers={"Origin": "https://evil.example"})
     assert disallowed.headers.get("Access-Control-Allow-Origin") is None
 
 
-def test_demo_reset_endpoint_and_internal_error_masking(demo_client, demo_app, monkeypatch):
+def test_database_mode_isolation_via_api_and_cli(db_path, demo_db_path):
+    # Populate standard DB
+    std_app = create_app({"TESTING": True, "DATABASE_PATH": db_path, "DEMO_MODE": False})
+    std_client = std_app.test_client()
+    assert std_client.post("/api/v1/students", json={"id": "001", "name": "Real Student"}).status_code == 201
+
+    # Demo config pointing at standard DB is rejected everywhere without modifying data
+    mismatched_demo_app = create_app({"TESTING": True, "DATABASE_PATH": db_path, "DEMO_MODE": True})
+    mismatched_client = mismatched_demo_app.test_client()
+
+    assert mismatched_client.get("/health").status_code == 503
+    assert mismatched_client.get("/api/v1/gradebook").status_code == 503
+    assert mismatched_client.post("/api/v1/demo/reset").status_code == 503
+    assert mismatched_demo_app.test_cli_runner().invoke(args=["seed-demo"]).exit_code != 0
+
+    # Standard config pointing at demo DB is also rejected
+    mismatched_std_app = create_app({"TESTING": True, "DATABASE_PATH": demo_db_path, "DEMO_MODE": False})
+    assert mismatched_std_app.test_client().get("/api/v1/gradebook").status_code == 503
+
+    # Original standard records remain intact
+    res = std_client.get("/api/v1/gradebook")
+    assert res.status_code == 200
+    assert res.get_json()["data"]["students"][0]["name"] == "Real Student"
+
+
+def test_demo_reset_endpoint_and_safe_diagnostic_logging(demo_client, demo_app, monkeypatch, caplog):
     # Reject body on demo reset
     res = demo_client.post("/api/v1/demo/reset", json={"students": []})
     assert res.status_code == 400
@@ -145,20 +254,40 @@ def test_demo_reset_endpoint_and_internal_error_masking(demo_client, demo_app, m
     assert payload["analytics"]["totalStudents"] == 12
     assert payload["analytics"]["recordedMarks"] == 57
 
-    # Internal sqlite operational error does not leak details
+    # Internal sqlite operational error returns 503 without leaking details
     def broken_snapshot(_conn):
         raise sqlite3.OperationalError("database is locked at /secret/path.sqlite3")
 
     monkeypatch.setattr("app.get_gradebook_response", broken_snapshot)
     res = demo_client.get("/api/v1/gradebook")
     assert res.status_code == 503
-    body = res.get_json()
-    assert body == {
+    assert res.headers.get("Cache-Control") == "no-store"
+    assert res.get_json() == {
         "error": {
             "code": "database_unavailable",
             "message": "Database is temporarily unavailable.",
         }
     }
+
+    # Unexpected integrity error logs sanitized route template and returns generic 500
+    def broken_integrity(_conn, _student_id, _name, original_id=None):
+        raise sqlite3.IntegrityError("UNIQUE constraint failed: secret_student_name")
+
+    monkeypatch.setattr("app.save_student", broken_integrity)
+    with caplog.at_level(logging.ERROR, logger="app"):
+        res = demo_client.put("/api/v1/students/001", json={"id": "001", "name": "Secret Name"})
+    assert res.status_code == 500
+    assert res.headers.get("Cache-Control") == "no-store"
+    assert res.get_json() == {
+        "error": {
+            "code": "internal_error",
+            "message": "An unexpected internal error occurred.",
+        }
+    }
+    assert "IntegrityError" in caplog.text
+    assert "/api/v1/students/<student_id>" in caplog.text
+    assert "Secret Name" not in caplog.text
+    assert "001" not in caplog.text
 
 
 def test_cli_init_db_and_seed_demo(tmp_path):

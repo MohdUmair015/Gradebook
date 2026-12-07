@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from calculations import academic_summary
+from database import verify_database_mode
 from validation import (
     GradebookError,
     subject_name_key,
@@ -481,6 +482,8 @@ def load_demo_data(connection, fixture, *, demo_enabled, reset=False):
             403,
             "demo_disabled",
         )
+
+    verify_database_mode(connection, "demo")
 
     if reset:
         connection.execute("DELETE FROM students")

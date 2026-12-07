@@ -25,34 +25,40 @@ pip install -r requirements.txt
 
 ## Configuration Variables
 
-Copy `.env.example` if needed or set environment variables directly:
+Export environment variables in your shell before running Flask commands. (Flask does not automatically load `.env` files unless `python-dotenv` is installed separately; `.env.example` is provided as a reference template.)
 
 | Variable | Default | Description |
 |---|---|---|
-| `GRADEBOOK_DATABASE_PATH` | `instance/gradebook.sqlite3` | SQLite database file path. Relative paths are resolved against `backend/`. |
-| `GRADEBOOK_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated list of allowed CORS origins (wildcard `*` is ignored). |
-| `GRADEBOOK_DEMO_MODE` | `false` | Enables demo seeding (`seed-demo`) and `/api/v1/demo/reset` when `true`. |
+| `GRADEBOOK_DATABASE_PATH` | `instance/gradebook.sqlite3` (standard) or `instance/demo.sqlite3` (demo) | SQLite file path. Relative paths are resolved against `backend/`. `:memory:` is rejected. |
+| `GRADEBOOK_ALLOWED_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated exact HTTP/HTTPS origins (no wildcards, paths, credentials, queries, or fragments). |
+| `GRADEBOOK_DEMO_MODE` | `false` | Enables demo seeding/reset when `true`. Invalid values fail startup rather than defaulting to `false`. |
 
-## Database Initialization & Optional Demo Seeding
+## Database Initialization & Mode Safeguards
 
-Database initialization is explicit and non-destructive. Parent directories are created automatically.
+Database initialization is explicit and non-destructive. Parent directories are created automatically, and `database_metadata` records the database mode (`standard` or `demo`) atomically with the schema:
+
+- Repeated `init-db` preserves the stored mode and all existing records without silently switching modes.
+- Every `/api/v1` transaction, `/health` check, and demo CLI command verifies that the stored mode matches `GRADEBOOK_DEMO_MODE`. Mismatches return `503` (`database_mode_mismatch`).
+- If a pre-existing database has academic tables without `database_metadata`, initialization fails safely (`database_uninitialized`) and requires explicit, operator-reviewed migration or recreation.
+
+### Standard mode initialization and startup
 
 ```bash
 cd backend
+export GRADEBOOK_DEMO_MODE=false
 .venv/bin/flask --app app init-db
+.venv/bin/flask --app app run --host 127.0.0.1 --port 5000
 ```
 
-To seed the fictional demo dataset (`demo_data.json`), enable demo mode (and use a separate fictional database file):
+### Complete demo-mode setup, seeding, and startup
 
-```bash
-GRADEBOOK_DEMO_MODE=true GRADEBOOK_DATABASE_PATH=instance/demo.sqlite3 .venv/bin/flask --app app init-db
-GRADEBOOK_DEMO_MODE=true GRADEBOOK_DATABASE_PATH=instance/demo.sqlite3 .venv/bin/flask --app app seed-demo
-```
-
-## Starting the Flask Development Server
+Use the same shell configuration for initialization, seeding, and starting the server (defaults to `instance/demo.sqlite3`):
 
 ```bash
 cd backend
+export GRADEBOOK_DEMO_MODE=true
+.venv/bin/flask --app app init-db
+.venv/bin/flask --app app seed-demo
 .venv/bin/flask --app app run --host 127.0.0.1 --port 5000
 ```
 
@@ -67,7 +73,8 @@ cd backend
 
 Defined in `schema.sql` with `PRAGMA foreign_keys = ON` enforced on every connection:
 
-- **`students`**: `id` (digit-only non-empty `TEXT PRIMARY KEY`), `name` (non-empty trimmed `TEXT`), `added_at` (`TEXT`).
+- **`database_metadata`**: single-row table (`id = 1`) storing `mode` (`'standard'` or `'demo'`).
+- **`students`**: `id` (digit-only `TEXT PRIMARY KEY`, max 32 digits), `name` (non-empty trimmed `TEXT`, max 120 chars, no control chars), `added_at` (`TEXT`).
 - **`subjects`**: `id` (`TEXT PRIMARY KEY`), `name` (`TEXT`), `name_key` (`TEXT UNIQUE`, Unicode casefolded), `area` (`TEXT`), `color` (`lavender | mint | pink | peach | blue | yellow`).
 - **`enrollments`**: `(student_id, subject_id)` composite primary key with `position` (`INTEGER >= 0`) and `ON DELETE CASCADE ON UPDATE CASCADE` referencing `students(id)` and `subjects(id)`.
 - **`marks`**: `(student_id, subject_id)` composite primary key with `score` (`REAL` between `0` and `100`) and composite `FOREIGN KEY (student_id, subject_id) REFERENCES enrollments(student_id, subject_id) ON DELETE CASCADE ON UPDATE CASCADE`.
@@ -130,7 +137,9 @@ Errors return structured JSON without exposing SQL statements, file paths, or st
 }
 ```
 
-Supported status codes: `400` (validation/malformed JSON), `403` (demo disabled), `404` (missing record/route), `405` (method not allowed), `409` (duplicate/conflict), `413` (>1 MiB payload), `415` (non-JSON body), `500` (internal error), `503` (DB unavailable/uninitialized).
+Supported status codes: `400` (validation/malformed JSON), `403` (demo disabled), `404` (missing record/route), `405` (method not allowed), `409` (duplicate/conflict), `413` (>1 MiB payload), `415` (non-JSON body), `500` (internal error), `503` (DB unavailable/uninitialized/mode mismatch).
+
+All `/api/v1` responses (including errors) include `Cache-Control: no-store`.
 
 ## Academic Calculation Rules
 

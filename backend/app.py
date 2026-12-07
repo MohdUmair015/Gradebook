@@ -1,13 +1,18 @@
 import json
+import logging
 import os
+import re
 import sqlite3
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 from werkzeug.exceptions import (
     BadRequest,
+    HTTPException,
     MethodNotAllowed,
     NotFound,
     RequestEntityTooLarge,
@@ -18,7 +23,13 @@ BACKEND_DIR = Path(__file__).resolve().parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from database import initialize_database, transaction
+from database import (
+    database_mode,
+    initialize_database,
+    reject_memory_database,
+    transaction,
+    verify_database_mode,
+)
 from service import (
     assign_subjects,
     delete_mark,
@@ -33,16 +44,23 @@ from service import (
 )
 from validation import GradebookError
 
-DEFAULT_DATABASE_PATH = "instance/gradebook.sqlite3"
+DEFAULT_STANDARD_DATABASE_PATH = "instance/gradebook.sqlite3"
+DEFAULT_DEMO_DATABASE_PATH = "instance/demo.sqlite3"
 DEFAULT_ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173"
 MAX_REQUEST_BYTES = 1024 * 1024  # 1 MiB
-REQUIRED_TABLES = {"students", "subjects", "enrollments", "marks"}
+REQUIRED_TABLES = {
+    "database_metadata",
+    "students",
+    "subjects",
+    "enrollments",
+    "marks",
+}
+
+logger = logging.getLogger(__name__)
 
 
 def resolve_database_path(raw_path):
-    path_str = str(raw_path)
-    if path_str == ":memory:":
-        return path_str
+    path_str = reject_memory_database(raw_path)
     path = Path(path_str)
     if not path.is_absolute():
         path = BACKEND_DIR / path
@@ -51,18 +69,73 @@ def resolve_database_path(raw_path):
 
 def parse_allowed_origins(raw_origins):
     if isinstance(raw_origins, (list, tuple)):
-        origins = [str(origin).strip() for origin in raw_origins]
+        values = raw_origins
+    elif isinstance(raw_origins, str):
+        values = raw_origins.split(",")
     else:
-        origins = [origin.strip() for origin in str(raw_origins).split(",")]
+        raise ValueError("Invalid CORS configuration.")
 
-    cleaned = [origin for origin in origins if origin and origin != "*"]
-    return cleaned
+    origins = []
+
+    for value in values:
+        if not isinstance(value, str):
+            raise ValueError("Invalid CORS origin.")
+
+        origin = value.strip()
+
+        if not origin:
+            continue
+
+        parsed = urlsplit(origin)
+
+        if (
+            parsed.scheme not in ("http", "https")
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or any(c.isspace() for c in origin)
+            or any(c in origin for c in "*{}\\")
+        ):
+            raise ValueError("CORS requires an exact HTTP or HTTPS origin.")
+
+        port = parsed.port
+        if (parsed.scheme == "http" and port == 80) or (
+            parsed.scheme == "https" and port == 443
+        ):
+            port = None
+
+        host = parsed.hostname
+
+        if ":" in host:
+            host = f"[{host}]"
+        elif not re.fullmatch(r"[A-Za-z0-9.-]+", host):
+            raise ValueError("Invalid origin hostname.")
+
+        normalized = f"{parsed.scheme}://{host}"
+
+        if port is not None:
+            normalized += f":{port}"
+
+        if normalized not in origins:
+            origins.append(normalized)
+
+    return origins
 
 
 def parse_bool(value):
     if isinstance(value, bool):
         return value
-    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+    if not isinstance(value, str):
+        raise ValueError("Invalid boolean configuration value.")
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"Invalid boolean configuration value: {value!r}")
 
 
 def load_demo_fixture():
@@ -72,6 +145,19 @@ def load_demo_fixture():
 
 def error_response(code, message, status):
     return jsonify({"error": {"code": code, "message": message}}), status
+
+
+def log_sanitized_error(exc):
+    diagnostic_id = uuid4().hex[:12]
+    route = request.url_rule.rule if request.url_rule else request.endpoint
+    logger.error(
+        "Unhandled error diagnostic_id=%s method=%s route=%s exception=%s",
+        diagnostic_id,
+        request.method,
+        route,
+        type(exc).__name__,
+    )
+    return diagnostic_id
 
 
 def parse_json_body(required_fields):
@@ -123,38 +209,62 @@ def parse_json_body(required_fields):
 def create_app(test_config=None):
     app = Flask(__name__)
 
-    raw_db_path = os.environ.get(
-        "GRADEBOOK_DATABASE_PATH",
-        DEFAULT_DATABASE_PATH,
-    )
-    raw_origins = os.environ.get(
-        "GRADEBOOK_ALLOWED_ORIGINS",
-        DEFAULT_ALLOWED_ORIGINS,
-    )
-    raw_demo_mode = os.environ.get("GRADEBOOK_DEMO_MODE", "false")
+    if test_config and "DEMO_MODE" in test_config:
+        demo_mode = parse_bool(test_config["DEMO_MODE"])
+    else:
+        demo_mode = parse_bool(os.environ.get("GRADEBOOK_DEMO_MODE", "false"))
+
+    if test_config and "DATABASE_PATH" in test_config:
+        raw_db_path = test_config["DATABASE_PATH"]
+    else:
+        env_db_path = os.environ.get("GRADEBOOK_DATABASE_PATH")
+        if env_db_path is not None and env_db_path.strip():
+            raw_db_path = env_db_path
+        else:
+            raw_db_path = (
+                DEFAULT_DEMO_DATABASE_PATH
+                if demo_mode
+                else DEFAULT_STANDARD_DATABASE_PATH
+            )
+
+    if test_config and "ALLOWED_ORIGINS" in test_config:
+        raw_origins = test_config["ALLOWED_ORIGINS"]
+    else:
+        raw_origins = os.environ.get(
+            "GRADEBOOK_ALLOWED_ORIGINS",
+            DEFAULT_ALLOWED_ORIGINS,
+        )
 
     app.config.update(
         DATABASE_PATH=resolve_database_path(raw_db_path),
         ALLOWED_ORIGINS=parse_allowed_origins(raw_origins),
-        DEMO_MODE=parse_bool(raw_demo_mode),
+        DEMO_MODE=demo_mode,
         MAX_CONTENT_LENGTH=MAX_REQUEST_BYTES,
     )
 
     if test_config:
         for key, value in test_config.items():
-            if key == "DATABASE_PATH":
-                app.config[key] = resolve_database_path(value)
-            elif key == "ALLOWED_ORIGINS":
-                app.config[key] = parse_allowed_origins(value)
-            elif key == "DEMO_MODE":
-                app.config[key] = parse_bool(value)
-            else:
+            if key not in {"DATABASE_PATH", "ALLOWED_ORIGINS", "DEMO_MODE"}:
                 app.config[key] = value
+
+    exact_origins = [
+        re.compile(r"\A" + re.escape(origin) + r"\Z")
+        for origin in app.config["ALLOWED_ORIGINS"]
+    ]
 
     CORS(
         app,
-        resources={r"/api/*": {"origins": app.config["ALLOWED_ORIGINS"]}},
+        resources={r"/api/*": {"origins": exact_origins}},
     )
+
+    def expected_db_mode():
+        return database_mode(app.config["DEMO_MODE"])
+
+    @app.after_request
+    def disable_api_caching(response):
+        if request.path.startswith("/api/v1"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.errorhandler(GradebookError)
     def handle_gradebook_error(exc):
@@ -192,6 +302,14 @@ def create_app(test_config=None):
             405,
         )
 
+    @app.errorhandler(HTTPException)
+    def handle_http_exception(exc):
+        return error_response(
+            "http_error",
+            exc.description or "HTTP error.",
+            exc.code or 500,
+        )
+
     @app.errorhandler(sqlite3.OperationalError)
     def handle_sqlite_operational_error(_exc):
         return error_response(
@@ -201,15 +319,17 @@ def create_app(test_config=None):
         )
 
     @app.errorhandler(sqlite3.IntegrityError)
-    def handle_sqlite_integrity_error(_exc):
+    def handle_sqlite_integrity_error(exc):
+        log_sanitized_error(exc)
         return error_response(
-            "database_conflict",
-            "Database constraint violation.",
-            409,
+            "internal_error",
+            "An unexpected internal error occurred.",
+            500,
         )
 
     @app.errorhandler(Exception)
-    def handle_unexpected_error(_exc):
+    def handle_unexpected_error(exc):
+        log_sanitized_error(exc)
         return error_response(
             "internal_error",
             "An unexpected internal error occurred.",
@@ -219,7 +339,7 @@ def create_app(test_config=None):
     @app.get("/health")
     def health_check():
         db_path = app.config["DATABASE_PATH"]
-        if db_path != ":memory:" and not Path(db_path).exists():
+        if not Path(db_path).exists():
             return jsonify({"status": "unavailable"}), 503
 
         try:
@@ -234,7 +354,8 @@ def create_app(test_config=None):
                 tables = {row["name"] for row in rows}
                 if not REQUIRED_TABLES.issubset(tables):
                     return jsonify({"status": "unavailable"}), 503
-        except sqlite3.Error:
+                verify_database_mode(connection, expected_db_mode())
+        except (sqlite3.Error, GradebookError):
             return jsonify({"status": "unavailable"}), 503
 
         return jsonify({"status": "ok"}), 200
@@ -242,6 +363,7 @@ def create_app(test_config=None):
     @app.get("/api/v1/gradebook")
     def get_gradebook():
         with transaction(app.config["DATABASE_PATH"], write=False) as connection:
+            verify_database_mode(connection, expected_db_mode())
             response = get_gradebook_response(connection)
         return jsonify(response), 200
 
@@ -249,6 +371,7 @@ def create_app(test_config=None):
     def create_student():
         payload = parse_json_body(("id", "name"))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             save_student(connection, payload["id"], payload["name"])
             response = get_gradebook_response(connection)
         return jsonify(response), 201
@@ -257,6 +380,7 @@ def create_app(test_config=None):
     def update_student(student_id):
         payload = parse_json_body(("id", "name"))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             save_student(
                 connection,
                 payload["id"],
@@ -269,6 +393,7 @@ def create_app(test_config=None):
     @app.delete("/api/v1/students/<student_id>")
     def remove_student(student_id):
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             delete_student(connection, student_id)
             response = get_gradebook_response(connection)
         return jsonify(response), 200
@@ -277,6 +402,7 @@ def create_app(test_config=None):
     def create_subject():
         payload = parse_json_body(("name",))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             save_subject(connection, payload["name"])
             response = get_gradebook_response(connection)
         return jsonify(response), 201
@@ -285,6 +411,7 @@ def create_app(test_config=None):
     def update_subject(subject_id):
         payload = parse_json_body(("name",))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             save_subject(
                 connection,
                 payload["name"],
@@ -296,6 +423,7 @@ def create_app(test_config=None):
     @app.delete("/api/v1/subjects/<subject_id>")
     def remove_subject(subject_id):
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             delete_subject(connection, subject_id)
             response = get_gradebook_response(connection)
         return jsonify(response), 200
@@ -304,6 +432,7 @@ def create_app(test_config=None):
     def replace_student_subjects(student_id):
         payload = parse_json_body(("subjectIds",))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             assign_subjects(connection, student_id, payload["subjectIds"])
             response = get_gradebook_response(connection)
         return jsonify(response), 200
@@ -312,6 +441,7 @@ def create_app(test_config=None):
     def upsert_student_mark(student_id, subject_id):
         payload = parse_json_body(("value",))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             save_mark(connection, student_id, subject_id, payload["value"])
             response = get_gradebook_response(connection)
         return jsonify(response), 200
@@ -320,6 +450,7 @@ def create_app(test_config=None):
     def patch_student_marks(student_id):
         payload = parse_json_body(("marks",))
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             save_marks(connection, student_id, payload["marks"])
             response = get_gradebook_response(connection)
         return jsonify(response), 200
@@ -327,6 +458,7 @@ def create_app(test_config=None):
     @app.delete("/api/v1/students/<student_id>/marks/<subject_id>")
     def remove_student_mark(student_id, subject_id):
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
             delete_mark(connection, student_id, subject_id)
             response = get_gradebook_response(connection)
         return jsonify(response), 200
@@ -354,8 +486,8 @@ def create_app(test_config=None):
     def init_db_command():
         """Initialize the SQLite database schema."""
         db_path = app.config["DATABASE_PATH"]
-        initialize_database(db_path)
-        print(f"Initialized database at {db_path}")
+        initialize_database(db_path, demo_enabled=app.config["DEMO_MODE"])
+        print(f"Initialized {expected_db_mode()} database at {db_path}")
 
     @app.cli.command("seed-demo")
     def seed_demo_command():

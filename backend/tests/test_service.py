@@ -195,8 +195,8 @@ def test_database_constraints_persistence_and_rollback(db_path):
         assert len(get_gradebook_data(conn)["students"]) == 1
 
 
-def test_demo_seeding_reset_and_rollback(db_path, demo_fixture):
-    with transaction(db_path, write=True) as conn:
+def test_demo_seeding_reset_and_rollback(demo_db_path, demo_fixture):
+    with transaction(demo_db_path, write=True) as conn:
         with pytest.raises(GradebookError) as disabled_err:
             load_demo_data(conn, demo_fixture, demo_enabled=False)
         assert disabled_err.value.status == 403
@@ -220,8 +220,66 @@ def test_demo_seeding_reset_and_rollback(db_path, demo_fixture):
         "students": [],
     }
     with pytest.raises(GradebookError):
-        with transaction(db_path, write=True) as conn:
+        with transaction(demo_db_path, write=True) as conn:
             load_demo_data(conn, bad_fixture, demo_enabled=True, reset=True)
 
-    with transaction(db_path, write=False) as conn:
+    with transaction(demo_db_path, write=False) as conn:
         assert len(get_gradebook_data(conn)["students"]) == 12
+
+
+def test_database_mode_isolation_and_untagged_schema_safety(tmp_path, db_path, demo_db_path, demo_fixture):
+    # Standard database with student records cannot be accessed, seeded, or reset in demo mode
+    with transaction(db_path, write=True) as conn:
+        save_student(conn, "001", "Real Student")
+
+    with pytest.raises(GradebookError) as mismatch_err:
+        with transaction(db_path, write=True) as conn:
+            load_demo_data(conn, demo_fixture, demo_enabled=True, reset=True)
+    assert mismatch_err.value.code == "database_mode_mismatch"
+
+    with transaction(db_path, write=False) as conn:
+        students = get_gradebook_data(conn)["students"]
+        assert len(students) == 1
+        assert students[0]["name"] == "Real Student"
+
+    # Reinitializing does not silently change stored mode
+    initialize_database(db_path, demo_enabled=True)
+    with transaction(db_path, write=False) as conn:
+        mode = conn.execute("SELECT mode FROM database_metadata WHERE id = 1").fetchone()["mode"]
+        assert mode == "standard"
+
+    initialize_database(demo_db_path, demo_enabled=False)
+    with transaction(demo_db_path, write=False) as conn:
+        mode = conn.execute("SELECT mode FROM database_metadata WHERE id = 1").fetchone()["mode"]
+        assert mode == "demo"
+
+    # Untagged pre-existing database fails safely without deleting or classifying as demo
+    legacy_path = str(tmp_path / "legacy.sqlite3")
+    raw_conn = sqlite3.connect(legacy_path)
+    try:
+        raw_conn.execute("CREATE TABLE students (id TEXT PRIMARY KEY, name TEXT NOT NULL, added_at TEXT NOT NULL)")
+        raw_conn.execute("INSERT INTO students (id, name, added_at) VALUES ('001', 'Legacy Student', '2026-01-01T00:00:00Z')")
+        raw_conn.commit()
+    finally:
+        raw_conn.close()
+
+    with pytest.raises(GradebookError) as untagged_err:
+        initialize_database(legacy_path, demo_enabled=True)
+    assert untagged_err.value.code == "database_uninitialized"
+
+    verify_conn = connect_database(legacy_path)
+    try:
+        row = verify_conn.execute("SELECT name FROM students WHERE id = '001'").fetchone()
+        assert row["name"] == "Legacy Student"
+    finally:
+        verify_conn.close()
+
+
+def test_in_memory_database_is_rejected():
+    with pytest.raises(ValueError):
+        connect_database(":memory:")
+    with pytest.raises(ValueError):
+        initialize_database(":memory:")
+    with pytest.raises(ValueError):
+        with transaction(":memory:"):
+            pass

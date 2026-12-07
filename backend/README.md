@@ -46,8 +46,9 @@ Database initialization is explicit and non-destructive. Parent directories are 
 ```bash
 cd backend
 export GRADEBOOK_DEMO_MODE=false
+export GRADEBOOK_ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 .venv/bin/flask --app app init-db
-.venv/bin/flask --app app run --host 127.0.0.1 --port 5000
+.venv/bin/flask --app app run --host 127.0.0.1 --port 5055
 ```
 
 ### Complete demo-mode setup, seeding, and startup
@@ -57,9 +58,10 @@ Use the same shell configuration for initialization, seeding, and starting the s
 ```bash
 cd backend
 export GRADEBOOK_DEMO_MODE=true
+export GRADEBOOK_ALLOWED_ORIGINS=http://127.0.0.1:5173,http://localhost:5173
 .venv/bin/flask --app app init-db
 .venv/bin/flask --app app seed-demo
-.venv/bin/flask --app app run --host 127.0.0.1 --port 5000
+.venv/bin/flask --app app run --host 127.0.0.1 --port 5055
 ```
 
 ## Running Tests
@@ -82,7 +84,7 @@ Defined in `schema.sql` with `PRAGMA foreign_keys = ON` enforced on every connec
 
 ## API Endpoints
 
-All endpoints under `/api/v1` return `{ "data": ..., "analytics": ... }` on success.
+All endpoints under `/api/v1` return `{ "data": ..., "analytics": ..., "mode": "standard" | "demo" }` on success.
 
 | Method | Endpoint | Description | Success Status |
 |---|---|---|---|
@@ -95,6 +97,7 @@ All endpoints under `/api/v1` return `{ "data": ..., "analytics": ... }` on succ
 | `PUT` | `/api/v1/subjects/<id>` | Rename subject (`{"name"}`) | `200` |
 | `DELETE` | `/api/v1/subjects/<id>` | Delete subject and cascade enrollments/marks | `200` |
 | `PUT` | `/api/v1/students/<id>/subjects` | Replace student enrollments (`{"subjectIds": [...]}`) | `200` |
+| `PUT` | `/api/v1/subjects/<id>/students` | Atomically replace subject enrollments (`{"studentIds": [...]}`) | `200` |
 | `PUT` | `/api/v1/students/<id>/marks/<subjectId>` | Save or update a single mark (`{"value": ...}`) | `200` |
 | `PATCH` | `/api/v1/students/<id>/marks` | Bulk update marks (`{"marks": {...}}`); blank string leaves unchanged | `200` |
 | `DELETE` | `/api/v1/students/<id>/marks/<subjectId>` | Explicitly delete a recorded mark | `200` |
@@ -104,22 +107,22 @@ All endpoints under `/api/v1` return `{ "data": ..., "analytics": ... }` on succ
 
 ```bash
 # Create a student
-curl -X POST http://127.0.0.1:5000/api/v1/students \
+curl -X POST http://127.0.0.1:5055/api/v1/students \
   -H "Content-Type: application/json" \
   -d '{"id":"001","name":"Aarav Sharma"}'
 
 # Create a subject
-curl -X POST http://127.0.0.1:5000/api/v1/subjects \
+curl -X POST http://127.0.0.1:5055/api/v1/subjects \
   -H "Content-Type: application/json" \
   -d '{"name":"Mathematics"}'
 
 # Assign subjects
-curl -X PUT http://127.0.0.1:5000/api/v1/students/001/subjects \
+curl -X PUT http://127.0.0.1:5055/api/v1/students/001/subjects \
   -H "Content-Type: application/json" \
   -d '{"subjectIds":["<subject-uuid>"]}'
 
 # Save a mark
-curl -X PUT http://127.0.0.1:5000/api/v1/students/001/marks/<subject-uuid> \
+curl -X PUT http://127.0.0.1:5055/api/v1/students/001/marks/<subject-uuid> \
   -H "Content-Type: application/json" \
   -d '{"value":85}'
 ```

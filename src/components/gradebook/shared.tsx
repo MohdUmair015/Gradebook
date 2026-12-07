@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useGradebook } from "@/lib/gradebook/context";
 import type { Student, Subject } from "@/lib/gradebook/types";
-import { studentResult, scoreText, subjectAverage } from "@/lib/gradebook/calculations";
+import { studentResult, scoreText } from "@/lib/gradebook/calculations";
 const subjectIcons: Record<string, LucideIcon> = {
   math: Calculator,
   science: FlaskConical,
@@ -135,13 +135,14 @@ export function Metric({
   );
 }
 export function Status({ student }: { student: Student }) {
-  const result = studentResult(student);
+  const { analytics } = useGradebook();
+  const result = analytics.studentResults[student.id] ?? studentResult(student);
   return (
     <span
-      className={`pill ${result.complete ? "tone-mint" : result.recorded ? "tone-peach" : "tone-lavender"}`}
+      className={`pill ${result.complete ? "tone-mint" : result.recorded > 0 ? "tone-peach" : "tone-lavender"}`}
     >
       <span className="pill-dot" />
-      {result.complete ? "Complete" : result.recorded ? "Incomplete" : "No marks yet"}
+      {result.complete ? "Complete" : result.recorded > 0 ? "Incomplete" : "No marks yet"}
     </span>
   );
 }
@@ -164,11 +165,11 @@ export function EmptyState({
   );
 }
 export function SubjectPerformance() {
-  const { data } = useGradebook();
+  const { data, analytics } = useGradebook();
   return (
     <div className="subject-performance">
       {data.subjects.map((subject) => {
-        const average = subjectAverage(data, subject.id);
+        const average = analytics.subjectAverages[subject.id] ?? null;
         return (
           <div className="subject-progress-row" key={subject.id}>
             <span className={`subject-symbol tone-${subject.color}`}>

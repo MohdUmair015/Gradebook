@@ -13,19 +13,19 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useGradebook } from "@/lib/gradebook/context";
-import { overallAverage, studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { scoreText } from "@/lib/gradebook/calculations";
 import { PageHeading, Metric, SubjectPerformance, LoadingIndicator } from "./shared";
 import { PerformanceChart } from "./charts";
 import { StudentEditor, StudentProfile } from "./dialogs";
 import { StudentTable } from "./student-table";
 import type { Student } from "@/lib/gradebook/types";
 export function Overview() {
-  const { data } = useGradebook();
+  const { data, analytics } = useGradebook();
   const [add, setAdd] = useState(false);
   const [edit, setEdit] = useState<Student | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
   const recent = [...data.students].sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 4);
-  const recorded = data.students.filter((s) => studentResult(s).recorded > 0).length;
+  const recorded = analytics.studentsWithMarks;
   return (
     <>
       <LoadingIndicator />
@@ -73,21 +73,21 @@ export function Overview() {
       <div className="metric-grid">
         <Metric
           label="Total students"
-          value={data.students.length}
+          value={analytics.totalStudents}
           caption="A classroom full of potential"
           icon={UsersRound}
           tone="lavender"
         />
         <Metric
           label="Active subjects"
-          value={data.subjects.length}
+          value={analytics.totalSubjects}
           caption="Different paths to discovery"
           icon={BookOpen}
           tone="mint"
         />
         <Metric
           label="Overall average"
-          value={scoreText(overallAverage(data))}
+          value={scoreText(analytics.overallAverage)}
           caption="Across all recorded marks"
           icon={ChartNoAxesCombined}
           tone="pink"
@@ -99,11 +99,11 @@ export function Overview() {
             <>
               {recorded}
               <span className="ml-1 text-base font-medium text-muted-foreground">
-                / {data.students.length}
+                / {analytics.totalStudents}
               </span>
             </>
           }
-          caption={`${data.students.length - recorded} ${data.students.length - recorded === 1 ? "student awaits" : "students await"} their first marks`}
+          caption={`${analytics.totalStudents - recorded} ${analytics.totalStudents - recorded === 1 ? "student awaits" : "students await"} their first marks`}
           icon={CircleCheck}
           tone="peach"
         />
@@ -124,7 +124,7 @@ export function Overview() {
             </span>
             <span>
               <i className="legend-dot mint" />
-              Class average · {scoreText(overallAverage(data))}
+              Class average · {scoreText(analytics.overallAverage)}
             </span>
           </div>
           <PerformanceChart />

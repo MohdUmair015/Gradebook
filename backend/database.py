@@ -110,6 +110,8 @@ def initialize_database(database_path, *, demo_enabled=False):
                 (expected_mode,),
             )
 
+        verify_database_mode(connection, expected_mode)
+
         connection.commit()
 
     except Exception:

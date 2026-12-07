@@ -30,7 +30,8 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Application architecture
-- Keep Gradebook browser-only: typed mock records and replaceable async data access live in `src/lib/gradebook`; a shared React provider synchronizes all pages without persistent storage, keeping the later Python API integration isolated.
-- Centralize validation and academic calculations in `calculations.ts`, with concrete rule tests next to it, so results consistently exclude missing marks and preserve zero scores.
+- Gradebook supports two explicitly configured data modes via `VITE_GRADEBOOK_MODE` (`mock` default for Lovable/GitHub Pages, or `api` with `VITE_API_BASE_URL` pointing to the Flask + SQLite backend in `backend/`).
+- Typed records, Zod-validated HTTP transport (`src/lib/gradebook/api.ts`), and the dual-mode `gradebookService` (`src/lib/gradebook/service.ts`) live in `src/lib/gradebook`; `GradebookProvider` synchronizes `data`, authoritative `analytics`, and `mode` across all pages without falling back to mock data in `api` mode.
+- Centralize validation and academic calculations in `calculations.ts` (and `backend/calculations.py` / `backend/validation.py`), with concrete rule tests next to them, so results consistently exclude missing marks and preserve zero scores.
 - Use separate TanStack leaf routes for each workspace page; keep the shared navigation and provider in the root shell so records survive client-side navigation.
 - Define semantic visual tokens and responsive styles in `src/styles.css`; use the shared Button and Radix dialogs for consistent accessible interactions.

@@ -1,4 +1,4 @@
-import type { Student, StudentResult, GradebookData } from "./types";
+import type { Student, StudentResult, GradebookData, GradebookAnalytics } from "./types";
 export function studentResult(student: Student): StudentResult {
   const scores = student.subjectIds.flatMap((id) =>
     typeof student.marks[id] === "number" ? [student.marks[id] as number] : [],
@@ -87,4 +87,36 @@ export function bulkMarksDraft(student: Student, draft: Record<string, string>) 
   }
   const result = studentResult({ ...student, marks: { ...student.marks, ...updates } });
   return { updates, errors, result };
+}
+
+export function academicSummary(data: GradebookData): GradebookAnalytics {
+  const studentResults: Record<string, StudentResult> = {};
+  let studentsWithMarks = 0;
+  let recordedMarks = 0;
+  let completeResults = 0;
+
+  for (const student of data.students) {
+    const result = studentResult(student);
+    studentResults[student.id] = result;
+    if (result.recorded > 0) studentsWithMarks += 1;
+    recordedMarks += result.recorded;
+    if (result.complete) completeResults += 1;
+  }
+
+  const subjectAverages: Record<string, number | null> = {};
+  for (const subject of data.subjects) {
+    subjectAverages[subject.id] = subjectAverage(data, subject.id);
+  }
+
+  return {
+    totalStudents: data.students.length,
+    totalSubjects: data.subjects.length,
+    overallAverage: overallAverage(data),
+    studentsWithMarks,
+    recordedMarks,
+    completeResults,
+    studentResults,
+    subjectAverages,
+    distribution: distribution(data),
+  };
 }

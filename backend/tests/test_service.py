@@ -4,6 +4,7 @@ import pytest
 
 from database import connect_database, initialize_database, transaction
 from service import (
+    assign_students_to_subject,
     assign_subjects,
     delete_mark,
     delete_student,
@@ -242,13 +243,22 @@ def test_database_mode_isolation_and_untagged_schema_safety(tmp_path, db_path, d
         assert len(students) == 1
         assert students[0]["name"] == "Real Student"
 
-    # Reinitializing does not silently change stored mode
-    initialize_database(db_path, demo_enabled=True)
+    # Reinitializing with matching mode preserves records; mismatched mode fails and rolls back
+    initialize_database(db_path, demo_enabled=False)
+    with transaction(db_path, write=False) as conn:
+        assert get_gradebook_data(conn)["students"][0]["name"] == "Real Student"
+
+    with pytest.raises(GradebookError) as reinit_mismatch:
+        initialize_database(db_path, demo_enabled=True)
+    assert reinit_mismatch.value.code == "database_mode_mismatch"
     with transaction(db_path, write=False) as conn:
         mode = conn.execute("SELECT mode FROM database_metadata WHERE id = 1").fetchone()["mode"]
         assert mode == "standard"
+        assert get_gradebook_data(conn)["students"][0]["name"] == "Real Student"
 
-    initialize_database(demo_db_path, demo_enabled=False)
+    with pytest.raises(GradebookError) as demo_reinit_mismatch:
+        initialize_database(demo_db_path, demo_enabled=False)
+    assert demo_reinit_mismatch.value.code == "database_mode_mismatch"
     with transaction(demo_db_path, write=False) as conn:
         mode = conn.execute("SELECT mode FROM database_metadata WHERE id = 1").fetchone()["mode"]
         assert mode == "demo"
@@ -283,3 +293,58 @@ def test_in_memory_database_is_rejected():
     with pytest.raises(ValueError):
         with transaction(":memory:"):
             pass
+
+
+def test_assign_students_to_subject_atomic_and_rollback(db_path):
+    with transaction(db_path, write=True) as conn:
+        math_id = save_subject(conn, "Mathematics")
+        sci_id = save_subject(conn, "Science")
+        save_student(conn, "001", "Aarav")
+        save_student(conn, "002", "Olivia")
+        save_student(conn, "003", "Ethan")
+
+        assign_subjects(conn, "001", [sci_id, math_id])
+        save_mark(conn, "001", sci_id, 75)
+        save_mark(conn, "001", math_id, 90)
+        assign_subjects(conn, "002", [math_id])
+        save_mark(conn, "002", math_id, 85)
+
+        # Replace math enrollments: keep 001 (retains mark & position), remove 002, add 003
+        assign_students_to_subject(conn, math_id, ["001", "003"])
+        data = get_gradebook_data(conn)
+        by_id = {s["id"]: s for s in data["students"]}
+        assert by_id["001"]["subjectIds"] == [sci_id, math_id]
+        assert by_id["001"]["marks"] == {sci_id: 75.0, math_id: 90.0}
+        assert by_id["002"]["subjectIds"] == []
+        assert by_id["002"]["marks"] == {}
+        assert by_id["003"]["subjectIds"] == [math_id]
+
+        # Duplicate or nonexistent student rejects before any writes
+        with pytest.raises(GradebookError):
+            assign_students_to_subject(conn, math_id, ["001", "001"])
+        with pytest.raises(GradebookError):
+            assign_students_to_subject(conn, math_id, ["002", "999"])
+        with pytest.raises(GradebookError):
+            assign_students_to_subject(conn, math_id, "001")
+
+        # State unchanged after rejections
+        by_id_after = {s["id"]: s for s in get_gradebook_data(conn)["students"]}
+        assert by_id_after["003"]["subjectIds"] == [math_id]
+
+        # Empty list removes all enrollments for math only; unrelated sci enrollment/mark preserved
+        assign_students_to_subject(conn, math_id, [])
+        by_id_empty = {s["id"]: s for s in get_gradebook_data(conn)["students"]}
+        assert by_id_empty["001"]["subjectIds"] == [sci_id]
+        assert by_id_empty["001"]["marks"] == {sci_id: 75.0}
+        assert by_id_empty["003"]["subjectIds"] == []
+
+    # Rollback on induced exception after assign_students_to_subject
+    with pytest.raises(RuntimeError):
+        with transaction(db_path, write=True) as conn:
+            assign_students_to_subject(conn, math_id, ["001", "002"])
+            raise RuntimeError("Simulated crash")
+
+    with transaction(db_path, write=False) as conn:
+        by_id_rolled_back = {s["id"]: s for s in get_gradebook_data(conn)["students"]}
+        assert by_id_rolled_back["001"]["subjectIds"] == [sci_id]
+        assert by_id_rolled_back["002"]["subjectIds"] == []

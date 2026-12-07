@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useGradebook } from "@/lib/gradebook/context";
 import { gradebookService } from "@/lib/gradebook/service";
-import { subjectAverage, scoreText } from "@/lib/gradebook/calculations";
+import { scoreText } from "@/lib/gradebook/calculations";
 import type { Subject } from "@/lib/gradebook/types";
 import {
   PageHeading,
@@ -22,7 +22,7 @@ import {
 } from "./shared";
 import { SubjectEditor, AssignmentDialog, ConfirmDialog } from "./dialogs";
 export function Subjects() {
-  const { data, mutate } = useGradebook();
+  const { data, analytics, mutate } = useGradebook();
   const [search, setSearch] = useState("");
   const [edit, setEdit] = useState<Subject | "new" | null>(null);
   const [remove, setRemove] = useState<Subject | null>(null);
@@ -50,7 +50,7 @@ export function Subjects() {
       <div className="subject-grid">
         {subjects.map((subject) => {
           const students = data.students.filter((s) => s.subjectIds.includes(subject.id));
-          const average = subjectAverage(data, subject.id);
+          const average = analytics.subjectAverages[subject.id] ?? null;
           return (
             <article className="subject-card" key={subject.id}>
               <div className="subject-card-top">

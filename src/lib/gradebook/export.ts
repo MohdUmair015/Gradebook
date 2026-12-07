@@ -1,7 +1,21 @@
 import { studentResult } from "./calculations";
-import type { GradebookData } from "./types";
-const csvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
-export function resultsCsv(data: GradebookData): string {
+import type { GradebookData, StudentResult } from "./types";
+
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+function sanitizeCsvText(value: string): string {
+  return FORMULA_PREFIX.test(value) ? `'${value}` : value;
+}
+
+const csvCell = (value: string | number) => {
+  const raw = typeof value === "string" ? sanitizeCsvText(value) : String(value);
+  return `"${raw.replaceAll('"', '""')}"`;
+};
+
+export function resultsCsv(
+  data: GradebookData,
+  studentResults?: Record<string, StudentResult>,
+): string {
   return [
     [
       "Student ID",
@@ -13,14 +27,14 @@ export function resultsCsv(data: GradebookData): string {
       "Status",
     ],
     ...data.students.map((s) => {
-      const r = studentResult(s);
+      const r = studentResults?.[s.id] ?? studentResult(s);
       return [
         s.id,
         s.name,
         r.recorded,
         r.enrolled,
         r.total,
-        r.average?.toFixed(2) ?? "",
+        r.average !== null ? r.average.toFixed(2) : "",
         r.complete ? "Complete" : "Incomplete",
       ];
     }),
@@ -28,6 +42,7 @@ export function resultsCsv(data: GradebookData): string {
     .map((row) => row.map(csvCell).join(","))
     .join("\r\n");
 }
+
 export function downloadFile(content: string, filename: string, type = "text/csv") {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const a = document.createElement("a");

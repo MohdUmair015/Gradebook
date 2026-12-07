@@ -243,20 +243,8 @@ export function AssignmentDialog({
     }
     const action = async () => {
       if (student) return gradebookService.assignSubjects(student.id, ids);
-      if (subject) {
-        const results = await Promise.all(
-          data.students.map((s) =>
-            gradebookService.assignSubjects(
-              s.id,
-              ids.includes(s.id)
-                ? Array.from(new Set([...s.subjectIds, subject.id]))
-                : s.subjectIds.filter((id) => id !== subject.id),
-            ),
-          ),
-        );
-        return results.at(-1) ?? data;
-      }
-      return data;
+      if (subject) return gradebookService.assignStudentsToSubject(subject.id, ids);
+      throw new Error("Missing assignment target.");
     };
     if (await mutate(action, "Subject assignments updated")) onClose();
   }
@@ -336,11 +324,11 @@ export function StudentProfile({
   onClose: () => void;
   onEdit: () => void;
 }) {
-  const { data } = useGradebook();
+  const { data, analytics } = useGradebook();
   const student = data.students.find((s) => s.id === studentId);
   const [assign, setAssign] = useState(false);
   if (!student) return null;
-  const r = studentResult(student);
+  const r = analytics.studentResults[student.id] ?? studentResult(student);
   return (
     <>
       <Dialog

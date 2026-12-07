@@ -10,13 +10,7 @@ import {
   Cell,
 } from "recharts";
 import { useGradebook } from "@/lib/gradebook/context";
-import {
-  studentResult,
-  scoreText,
-  overallAverage,
-  distribution,
-  subjectAverage,
-} from "@/lib/gradebook/calculations";
+import { studentResult, scoreText } from "@/lib/gradebook/calculations";
 const chartColors = [
   "var(--chart-primary)",
   "var(--chart-secondary)",
@@ -47,10 +41,10 @@ function ChartTooltip({
   ) : null;
 }
 export function PerformanceChart() {
-  const { data } = useGradebook();
-  const average = overallAverage(data);
+  const { data, analytics } = useGradebook();
+  const average = analytics.overallAverage;
   const values = data.students.flatMap((student) => {
-    const result = studentResult(student);
+    const result = analytics.studentResults[student.id] ?? studentResult(student);
     return result.average === null
       ? []
       : [{ name: student.id, detail: `${student.name} · #${student.id}`, average: result.average }];
@@ -109,13 +103,13 @@ export function PerformanceChart() {
   );
 }
 export function DistributionChart() {
-  const { data } = useGradebook();
+  const { analytics } = useGradebook();
   return (
     <div className="chart-wrap">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           accessibilityLayer
-          data={distribution(data)}
+          data={analytics.distribution}
           margin={{ left: -25, right: 20, top: 10, bottom: 0 }}
         >
           <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="4 5" vertical={false} />
@@ -140,7 +134,7 @@ export function DistributionChart() {
             maxBarSize={48}
             isAnimationActive={false}
           >
-            {distribution(data).map((item, i) => (
+            {analytics.distribution.map((item, i) => (
               <Cell key={item.name} fill={chartColors[i]} />
             ))}
           </Bar>
@@ -150,10 +144,10 @@ export function DistributionChart() {
   );
 }
 export function SubjectComparisonChart() {
-  const { data } = useGradebook();
+  const { data, analytics } = useGradebook();
   const values = data.subjects.map((s) => ({
     name: s.name,
-    average: subjectAverage(data, s.id),
+    average: analytics.subjectAverages[s.id] ?? null,
   }));
   return (
     <div className="chart-wrap">

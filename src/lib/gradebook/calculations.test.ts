@@ -63,13 +63,13 @@ describe("Academic rules", () => {
   });
   it("preserves leading zeros in student IDs through data service", async () => {
     await gradebookService.reset();
-    const data = await gradebookService.saveStudent({ id: "00013", name: "New Student" });
+    const { data } = await gradebookService.saveStudent({ id: "00013", name: "New Student" });
     expect(data.students.find((s) => s.name === "New Student")?.id).toBe("00013");
     await gradebookService.reset();
   });
   it("removes subject records when assignments are removed", async () => {
     await gradebookService.reset();
-    const data = await gradebookService.assignSubjects("001", ["science"]);
+    const { data } = await gradebookService.assignSubjects("001", ["science"]);
     expect(data.students.find((s) => s.id === "001")?.marks).toEqual({ science: 88 });
     await gradebookService.reset();
   });
@@ -102,7 +102,7 @@ describe("Bulk marks", () => {
   });
   it("saves multiple changes while preserving blank and unedited marks", async () => {
     await gradebookService.reset();
-    const data = await gradebookService.saveMarks("011", {
+    const { data } = await gradebookService.saveMarks("011", {
       math: "",
       english: "0",
       history: "100",

@@ -45,6 +45,7 @@ def test_full_api_lifecycle_and_persistence(client, db_path):
     res = client.get("/api/v1/gradebook")
     assert res.status_code == 200
     assert res.headers.get("Cache-Control") == "no-store"
+    assert res.get_json()["mode"] == "standard"
     assert res.get_json()["data"] == {"students": [], "subjects": []}
 
     # Create student with leading zeros
@@ -59,6 +60,11 @@ def test_full_api_lifecycle_and_persistence(client, db_path):
 
     # Assign subject
     res = client.put("/api/v1/students/001/subjects", json={"subjectIds": [math_id]})
+    assert res.status_code == 200
+    assert res.get_json()["data"]["students"][0]["subjectIds"] == [math_id]
+
+    # Assign students to subject atomically
+    res = client.put(f"/api/v1/subjects/{math_id}/students", json={"studentIds": ["001"]})
     assert res.status_code == 200
     assert res.get_json()["data"]["students"][0]["subjectIds"] == [math_id]
 
@@ -251,6 +257,7 @@ def test_demo_reset_endpoint_and_safe_diagnostic_logging(demo_client, demo_app, 
     res = demo_client.post("/api/v1/demo/reset")
     assert res.status_code == 200
     payload = res.get_json()
+    assert payload["mode"] == "demo"
     assert payload["analytics"]["totalStudents"] == 12
     assert payload["analytics"]["recordedMarks"] == 57
 
@@ -298,10 +305,17 @@ def test_cli_init_db_and_seed_demo(tmp_path):
     init_result = runner.invoke(args=["init-db"])
     assert init_result.exit_code == 0
 
+    # Re-initializing with mismatched mode fails and does not overwrite metadata
+    mismatched_cli_app = create_app({"DATABASE_PATH": str(db_file), "DEMO_MODE": False})
+    mismatched_runner = mismatched_cli_app.test_cli_runner()
+    mismatch_init = mismatched_runner.invoke(args=["init-db"])
+    assert mismatch_init.exit_code != 0
+
     seed_result = runner.invoke(args=["seed-demo"])
     assert seed_result.exit_code == 0
 
     client = cli_app.test_client()
     res = client.get("/api/v1/gradebook")
     assert res.status_code == 200
+    assert res.get_json()["mode"] == "demo"
     assert res.get_json()["analytics"]["totalStudents"] == 12

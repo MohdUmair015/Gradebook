@@ -9,7 +9,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useGradebook } from "@/lib/gradebook/context";
-import { overallAverage, studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { studentResult, scoreText } from "@/lib/gradebook/calculations";
 import { resultsCsv, downloadFile } from "@/lib/gradebook/export";
 import type { Student } from "@/lib/gradebook/types";
 import { PageHeading, Metric, SearchField, LoadingIndicator } from "./shared";
@@ -17,7 +17,7 @@ import { DistributionChart, SubjectComparisonChart } from "./charts";
 import { StudentTable } from "./student-table";
 import { StudentProfile, StudentEditor } from "./dialogs";
 export function Results() {
-  const { data } = useGradebook();
+  const { data, analytics } = useGradebook();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("average");
   const [profile, setProfile] = useState<string | null>(null);
@@ -29,10 +29,11 @@ export function Results() {
         ? a.name.localeCompare(b.name)
         : sort === "id"
           ? a.id.localeCompare(b.id, undefined, { numeric: true })
-          : (studentResult(b).average ?? -1) - (studentResult(a).average ?? -1),
+          : ((analytics.studentResults[b.id] ?? studentResult(b)).average ?? -1) -
+            ((analytics.studentResults[a.id] ?? studentResult(a)).average ?? -1),
     );
-  const complete = data.students.filter((s) => studentResult(s).complete).length;
-  const recorded = data.students.reduce((a, s) => a + studentResult(s).recorded, 0);
+  const complete = analytics.completeResults;
+  const recorded = analytics.recordedMarks;
   return (
     <>
       <LoadingIndicator />
@@ -43,7 +44,10 @@ export function Results() {
           <Button
             variant="outline"
             onClick={() => {
-              downloadFile(resultsCsv({ ...data, students: filtered }), "gradebook-results.csv");
+              downloadFile(
+                resultsCsv({ ...data, students: filtered }, analytics.studentResults),
+                "gradebook-results.csv",
+              );
               toast.success("Results exported");
             }}
           >
@@ -55,13 +59,13 @@ export function Results() {
       <div className="metric-grid results-metrics">
         <Metric
           label="Total students"
-          value={data.students.length}
+          value={analytics.totalStudents}
           caption="Each with their own journey"
           icon={UsersRound}
         />
         <Metric
           label="Class average"
-          value={scoreText(overallAverage(data))}
+          value={scoreText(analytics.overallAverage)}
           caption="Across recorded marks only"
           icon={ChartNoAxesCombined}
           tone="pink"
@@ -69,7 +73,7 @@ export function Results() {
         <Metric
           label="Complete results"
           value={complete}
-          caption={`${data.students.length - complete} results still in progress`}
+          caption={`${analytics.totalStudents - complete} results still in progress`}
           icon={CircleCheck}
           tone="mint"
         />

@@ -306,6 +306,73 @@ def assign_subjects(connection, student_id, subject_ids):
         )
 
 
+def assign_students_to_subject(connection, subject_id, student_ids):
+    subject = require_subject(connection, subject_id)
+
+    subject_id = subject["id"]
+
+    if not isinstance(student_ids, list):
+        raise GradebookError("Student IDs must be a list.")
+
+    desired_ids = set()
+
+    for student_id in student_ids:
+        student = require_student(connection, student_id)
+
+        student_id = student["id"]
+
+        if student_id in desired_ids:
+            raise GradebookError("Duplicate student assignment.")
+
+        desired_ids.add(student_id)
+
+    rows = connection.execute(
+        """
+        SELECT student_id
+        FROM enrollments
+        WHERE subject_id = ?
+        """,
+        (subject_id,),
+    ).fetchall()
+
+    current_ids = {row["student_id"] for row in rows}
+
+    removed_ids = current_ids - desired_ids
+    added_ids = desired_ids - current_ids
+
+    for student_id in sorted(removed_ids):
+        connection.execute(
+            """
+            DELETE FROM enrollments
+            WHERE student_id = ?
+              AND subject_id = ?
+            """,
+            (student_id, subject_id),
+        )
+
+    for student_id in sorted(added_ids):
+        connection.execute(
+            """
+            INSERT INTO enrollments (
+                student_id,
+                subject_id,
+                position
+            )
+            VALUES (
+                ?, ?,
+                (
+                    SELECT COALESCE(
+                        MAX(position), -1
+                    ) + 1
+                    FROM enrollments
+                    WHERE student_id = ?
+                )
+            )
+            """,
+            (student_id, subject_id, student_id),
+        )
+
+
 def upsert_mark(connection, student_id, subject_id, score):
     connection.execute(
         """
@@ -469,9 +536,25 @@ def get_gradebook_data(connection):
 def get_gradebook_response(connection):
     data = get_gradebook_data(connection)
 
+    row = connection.execute(
+        """
+        SELECT mode
+        FROM database_metadata
+        WHERE id = 1
+        """
+    ).fetchone()
+
+    if row is None:
+        raise GradebookError(
+            "Database mode has not been initialized.",
+            503,
+            "database_uninitialized",
+        )
+
     return {
         "data": data,
         "analytics": academic_summary(data),
+        "mode": row["mode"],
     }
 
 

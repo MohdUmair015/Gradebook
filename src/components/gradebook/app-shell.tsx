@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useGradebook } from "@/lib/gradebook/context";
 const navigation = [
   { to: "/" as const, label: "Overview", icon: LayoutDashboard },
   { to: "/students" as const, label: "Students", icon: UsersRound },
@@ -26,7 +27,17 @@ const navigation = [
   { to: "/results" as const, label: "Results", icon: ChartNoAxesCombined },
 ];
 export function AppShell({ children }: { children: ReactNode }) {
+  const { appMode, databaseMode, ready, loading, error, reconciliationRequired, refresh } =
+    useGradebook();
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, "") || "/" });
+  const workspaceLabel =
+    appMode === "mock"
+      ? "Browser-only demo"
+      : databaseMode === "demo"
+        ? "Persistent Python demo"
+        : databaseMode === "standard"
+          ? "Persistent standard workspace"
+          : "Connecting…";
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [help, setHelp] = useState(false);
@@ -168,7 +179,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           </Button>
           <div className="sidebar-footer">
-            <span className="demo-dot" /> Demo workspace <span>v1.0</span>
+            <span className="demo-dot" /> {workspaceLabel} <span>v1.0</span>
           </div>
         </div>
       </aside>
@@ -229,7 +240,39 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           </div>
         </header>
-        <main className="page-content">{children}</main>
+        <main className="page-content">
+          {appMode === "api" && !ready ? (
+            <section className="panel">
+              {loading && (
+                <div className="loading-strip" role="progressbar" aria-label="Loading records" />
+              )}
+              <div className="empty-state">
+                <h3>{loading ? "Loading Gradebook…" : "Unable to connect to Gradebook"}</h3>
+                <p>
+                  {loading
+                    ? "Connecting to the Gradebook server and verifying your workspace."
+                    : (error ?? "Unable to communicate with Gradebook's server.")}
+                </p>
+                {!loading && <Button onClick={() => void refresh()}>Retry</Button>}
+              </div>
+            </section>
+          ) : (
+            <>
+              {reconciliationRequired && (
+                <section className="panel mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-destructive">
+                    {error ??
+                      "Save outcome could not be confirmed. Refresh before making further changes."}
+                  </p>
+                  <Button variant="outline" onClick={() => void refresh()}>
+                    Retry
+                  </Button>
+                </section>
+              )}
+              {children}
+            </>
+          )}
+        </main>
         <footer className="page-footer">
           <span>Made for meaningful progress.</span>
           <span>
@@ -242,8 +285,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           <DialogTitle>Your Gradebook workspace</DialogTitle>
           <DialogDescription>A friendly place for every student’s progress.</DialogDescription>
           <p className="text-sm text-muted-foreground">
-            This is a fictional demo workspace. Changes stay available while the app is open and are
-            not saved after a reload. Export your records from Settings before leaving.
+            {appMode === "mock"
+              ? "This browser-only demo uses fictional records. Changes stay available while the app is open and are not saved after a reload. Export your records from Settings before leaving."
+              : databaseMode === "demo"
+                ? "Connected to a persistent Python and SQLite demo database with fictional records. Changes persist across reloads and server restarts until you reset demo data."
+                : "Connected to a persistent Python and SQLite workspace. Changes are saved automatically across reloads and server restarts."}
           </p>
           <Button onClick={() => setHelp(false)}>Got it</Button>
         </DialogContent>

@@ -8,6 +8,7 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import type { Student } from "@/lib/gradebook/types";
+import { useGradebook } from "@/lib/gradebook/context";
 import { studentResult, scoreText } from "@/lib/gradebook/calculations";
 import { StudentIdentity, Status, EmptyState } from "./shared";
 interface Props {
@@ -26,6 +27,7 @@ export function StudentTable({
   onDelete,
   onAssign,
 }: Props) {
+  const { analytics } = useGradebook();
   const actions = (s: Student) =>
     mode === "recent" ? (
       <Button
@@ -99,7 +101,7 @@ export function StudentTable({
         </thead>
         <tbody>
           {students.map((s) => {
-            const r = studentResult(s);
+            const r = analytics.studentResults[s.id] ?? studentResult(s);
             return (
               <tr key={s.id}>
                 <td>
@@ -123,7 +125,7 @@ export function StudentTable({
                 </td>
                 {mode === "results" && (
                   <td>
-                    {r.recorded ? (
+                    {r.recorded > 0 ? (
                       <>
                         {r.total}{" "}
                         <span className="text-muted-foreground">/ {r.recorded * 100}</span>
@@ -137,7 +139,7 @@ export function StudentTable({
                   {scoreText(r.average)}
                   {mode === "directory" && !r.complete && (
                     <div className="record-status">
-                      {r.recorded ? `${r.recorded}/${r.enrolled} recorded` : "No marks yet"}
+                      {r.recorded > 0 ? `${r.recorded}/${r.enrolled} recorded` : "No marks yet"}
                     </div>
                   )}
                 </td>
@@ -162,7 +164,7 @@ export function StudentTable({
       </table>
       <div className="mobile-student-list">
         {students.map((s) => {
-          const r = studentResult(s);
+          const r = analytics.studentResults[s.id] ?? studentResult(s);
           return (
             <div className="mobile-record" key={s.id}>
               <Button

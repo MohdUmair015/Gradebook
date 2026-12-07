@@ -9,7 +9,7 @@ import { PageHeading, SearchField, EmptyState, LoadingIndicator } from "./shared
 import { StudentTable } from "./student-table";
 import { StudentEditor, StudentProfile, ConfirmDialog, AssignmentDialog } from "./dialogs";
 export function Students() {
-  const { data, mutate } = useGradebook();
+  const { data, analytics, mutate } = useGradebook();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("recent");
   const [editor, setEditor] = useState<Student | "new" | null>(null);
@@ -24,7 +24,8 @@ export function Students() {
         : sort === "id"
           ? a.id.localeCompare(b.id, undefined, { numeric: true })
           : sort === "average"
-            ? (studentResult(b).average ?? -1) - (studentResult(a).average ?? -1)
+            ? ((analytics.studentResults[b.id] ?? studentResult(b)).average ?? -1) -
+              ((analytics.studentResults[a.id] ?? studentResult(a)).average ?? -1)
             : b.addedAt.localeCompare(a.addedAt),
     );
   return (

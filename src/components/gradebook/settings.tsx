@@ -8,8 +8,16 @@ import { resultsCsv, downloadFile } from "@/lib/gradebook/export";
 import { PageHeading, LoadingIndicator } from "./shared";
 import { ConfirmDialog } from "./dialogs";
 export function Settings() {
-  const { data, appearance, setAppearance, mutate } = useGradebook();
+  const { data, analytics, appMode, databaseMode, appearance, setAppearance, mutate } =
+    useGradebook();
   const [reset, setReset] = useState(false);
+  const workspaceLabel =
+    appMode === "mock"
+      ? "Browser-only demo"
+      : databaseMode === "demo"
+        ? "Persistent Python demo"
+        : "Persistent standard workspace";
+  const canResetDemo = appMode === "mock" || databaseMode === "demo";
   return (
     <>
       <LoadingIndicator />
@@ -23,7 +31,7 @@ export function Settings() {
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between text-sm">
               <span>Workspace</span>
-              <strong>Gradebook demo</strong>
+              <strong>{workspaceLabel}</strong>
             </div>
             <div className="flex items-center justify-between text-sm">
               <span>Academic year</span>
@@ -31,7 +39,9 @@ export function Settings() {
             </div>
             <div className="flex items-center justify-between text-sm">
               <span>Version</span>
-              <span className="pill tone-lavender">1.0 · Frontend prototype</span>
+              <span className="pill tone-lavender">
+                {appMode === "api" ? "1.0 · Python + SQLite" : "1.0 · Browser-only demo"}
+              </span>
             </div>
           </div>
         </section>
@@ -81,7 +91,7 @@ export function Settings() {
               <Button
                 variant="outline"
                 onClick={() => {
-                  downloadFile(resultsCsv(data), "gradebook-results.csv");
+                  downloadFile(resultsCsv(data, analytics.studentResults), "gradebook-results.csv");
                   toast.success("Results exported");
                 }}
               >
@@ -108,23 +118,25 @@ export function Settings() {
             </p>
           </div>
         </section>
-        <section className="settings-section">
-          <div>
-            <h2>Demo data</h2>
-            <p>A fresh start, whenever you need one.</p>
-          </div>
-          <div>
-            <Button variant="outline" onClick={() => setReset(true)}>
-              <RotateCcw />
-              Reset demo data
-            </Button>
-            <p className="form-hint mt-3">
-              Restore the original 12 students, 6 subjects and academic records.
-              <br />
-              Your current changes will be replaced.
-            </p>
-          </div>
-        </section>
+        {canResetDemo && (
+          <section className="settings-section">
+            <div>
+              <h2>Demo data</h2>
+              <p>A fresh start, whenever you need one.</p>
+            </div>
+            <div>
+              <Button variant="outline" onClick={() => setReset(true)}>
+                <RotateCcw />
+                Reset demo data
+              </Button>
+              <p className="form-hint mt-3">
+                Restore the original 12 students, 6 subjects and academic records.
+                <br />
+                Your current changes will be replaced.
+              </p>
+            </div>
+          </section>
+        )}
         <section className="settings-section">
           <div>
             <h2>About Gradebook</h2>
@@ -147,8 +159,11 @@ export function Settings() {
               little less paperwork.
             </p>
             <p className="mt-3">
-              This demo uses fictional records. Changes are temporary and reset when the page is
-              reloaded. Export your data before leaving.
+              {appMode === "mock"
+                ? "This browser-only demo uses fictional records. Changes are temporary and reset when the page is reloaded. Export your data before leaving."
+                : databaseMode === "demo"
+                  ? "Connected to a persistent Python and SQLite demo database with fictional records. Changes survive page reloads and server restarts until you reset demo data."
+                  : "Connected to a persistent Python and SQLite database. Changes are saved automatically and survive page reloads and server restarts."}
             </p>
           </div>
         </section>

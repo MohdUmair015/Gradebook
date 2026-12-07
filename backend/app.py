@@ -31,6 +31,7 @@ from database import (
     verify_database_mode,
 )
 from service import (
+    assign_students_to_subject,
     assign_subjects,
     delete_mark,
     delete_student,
@@ -434,6 +435,15 @@ def create_app(test_config=None):
         with transaction(app.config["DATABASE_PATH"], write=True) as connection:
             verify_database_mode(connection, expected_db_mode())
             assign_subjects(connection, student_id, payload["subjectIds"])
+            response = get_gradebook_response(connection)
+        return jsonify(response), 200
+
+    @app.put("/api/v1/subjects/<subject_id>/students")
+    def replace_subject_students(subject_id):
+        payload = parse_json_body(("studentIds",))
+        with transaction(app.config["DATABASE_PATH"], write=True) as connection:
+            verify_database_mode(connection, expected_db_mode())
+            assign_students_to_subject(connection, subject_id, payload["studentIds"])
             response = get_gradebook_response(connection)
         return jsonify(response), 200
 

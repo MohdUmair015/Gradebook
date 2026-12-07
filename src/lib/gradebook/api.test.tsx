@@ -115,6 +115,15 @@ function renderWithRouter(ui: ReactNode) {
   return render(<RouterProvider router={router} />);
 }
 
+async function checkWorkspaceMessage(label: string, description: RegExp) {
+  await waitFor(() =>
+    expect(screen.getByRole("complementary", { name: "Main navigation" })).toHaveTextContent(label),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "About this workspace" }));
+  expect(screen.getByRole("dialog")).toHaveTextContent(description);
+  fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+}
+
 describe("API config and response schema validation", () => {
   it("resolves mock and api configurations strictly", () => {
     expect(resolveGradebookConfig({})).toEqual({ mode: "mock" });
@@ -485,6 +494,60 @@ describe("GradebookProvider synchronization and ambiguous handling", () => {
     expect(screen.getByTestId("avg")).toHaveTextContent("84");
   });
 
+  it("keeps the current Strict Mode refresh locked when the obsolete refresh settles", async () => {
+    let resolveObsolete!: (value: GradebookResponse) => void;
+    let resolveCurrent!: (value: GradebookResponse) => void;
+    const obsolete = new Promise<GradebookResponse>((resolve) => {
+      resolveObsolete = resolve;
+    });
+    const current = new Promise<GradebookResponse>((resolve) => {
+      resolveCurrent = resolve;
+    });
+    const latest = makeSnapshot({ mode: "standard" });
+    const subsequent = makeSnapshot({ mode: "demo" });
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce(obsolete)
+      .mockResolvedValueOnce(current)
+      .mockResolvedValue(subsequent);
+    let context!: ReturnType<typeof useGradebook>;
+    render(
+      <StrictMode>
+        <GradebookProvider
+          mode="api"
+          service={{ ...createApiGradebookService("http://127.0.0.1:5055"), list }}
+        >
+          <Probe
+            onContext={(value) => {
+              context = value;
+            }}
+          />
+        </GradebookProvider>
+      </StrictMode>,
+    );
+    expect(list).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveObsolete(makeSnapshot({ mode: "demo" }));
+    });
+    expect(context.snapshot).toBeNull();
+    expect(context.loading).toBe(true);
+    await act(async () => {
+      expect(await context.refresh()).toBe(false);
+    });
+    expect(list).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      resolveCurrent(latest);
+    });
+    expect(context.snapshot).toBe(latest);
+    expect(context.loading).toBe(false);
+    expect(context.canMutate).toBe(true);
+    await act(async () => {
+      expect(await context.refresh()).toBe(true);
+    });
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(context.snapshot).toBe(subsequent);
+  });
+
   it("loads cleanly under React StrictMode double-invocation", async () => {
     const snapshot = makeSnapshot();
     const service = {
@@ -556,6 +619,24 @@ describe("GradebookProvider synchronization and ambiguous handling", () => {
     expect(screen.getByTestId("avg")).toHaveTextContent("95");
   });
 
+  it.each([
+    ["mock", "Browser-only demo", /browser-only demo uses fictional records/i],
+    ["api", "Persistent Python demo", /persistent Python and SQLite demo database/i],
+  ] as const)("identifies the %s demo in the sidebar and help", async (mode, label, help) => {
+    const service = {
+      ...createApiGradebookService("http://127.0.0.1:5055"),
+      list: vi.fn().mockResolvedValue(makeSnapshot({ mode: "demo" })),
+    };
+    renderWithRouter(
+      <GradebookProvider mode={mode} service={service}>
+        <AppShell>
+          <span>Workspace</span>
+        </AppShell>
+      </GradebookProvider>,
+    );
+    await checkWorkspaceMessage(label, help);
+  });
+
   it("renders AppShell connection error with no mock records, recovers on Retry, and disables mutation controls when blocked", async () => {
     vi.stubGlobal(
       "ResizeObserver",
@@ -611,11 +692,15 @@ describe("GradebookProvider synchronization and ambiguous handling", () => {
       },
     });
 
+    let failInitial!: (error: Error) => void;
+    const initial = new Promise<GradebookResponse>((_, reject) => {
+      failInitial = reject;
+    });
     const listMock = vi
       .fn()
-      .mockRejectedValueOnce(new ApiError(0, "connection_error", "Backend offline"))
+      .mockReturnValueOnce(initial)
       .mockResolvedValueOnce(snapshot)
-      .mockResolvedValueOnce(snapshot);
+      .mockResolvedValue(snapshot);
 
     let latestCtx!: ReturnType<typeof useGradebook>;
     function OverviewWithContext() {
@@ -633,6 +718,12 @@ describe("GradebookProvider synchronization and ambiguous handling", () => {
       </GradebookProvider>,
     );
 
+    await checkWorkspaceMessage("Connecting…", /contacting the server/i);
+    await act(async () => {
+      failInitial(new ApiError(0, "connection_error", "Backend offline"));
+    });
+    await checkWorkspaceMessage("Server unavailable", /could not load your workspace.*Retry/i);
+
     // Initial API failure shows AppShell error and NO mock records
     await waitFor(() =>
       expect(screen.getByText("Unable to connect to Gradebook")).toBeInTheDocument(),
@@ -646,6 +737,11 @@ describe("GradebookProvider synchronization and ambiguous handling", () => {
     );
     expect(screen.getAllByText("56.7%").length).toBeGreaterThan(0);
 
+    await checkWorkspaceMessage(
+      "Persistent standard workspace",
+      /persistent Python and SQLite workspace/i,
+    );
+
     // Trigger ambiguous 500 error -> Add student button becomes visibly disabled
     await act(async () => {
       await latestCtx.mutate(
@@ -655,6 +751,15 @@ describe("GradebookProvider synchronization and ambiguous handling", () => {
     });
     expect(screen.getByRole("button", { name: "Add student" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+    await checkWorkspaceMessage(
+      "Recovery required",
+      /records may be stale.*operation has finished.*Retry.*resume editing/i,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await checkWorkspaceMessage(
+      "Persistent standard workspace",
+      /persistent Python and SQLite workspace/i,
+    );
   });
 
   it("hides demo reset in standard database mode, consumes authoritative analytics, and sanitizes CSV", async () => {

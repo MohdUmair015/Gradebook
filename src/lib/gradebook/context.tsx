@@ -172,9 +172,12 @@ export function GradebookProvider({
       setError(message);
       return false;
     } finally {
-      releaseOperation();
-      if (mountedRef.current && generation === requestGenRef.current) {
-        setLoading(false);
+      if (generation === requestGenRef.current) {
+        releaseOperation();
+
+        if (mountedRef.current) {
+          setLoading(false);
+        }
       }
     }
   }, [service]);

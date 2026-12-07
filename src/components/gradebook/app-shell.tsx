@@ -26,18 +26,37 @@ const navigation = [
   { to: "/marks" as const, label: "Marks", icon: ClipboardPenLine },
   { to: "/results" as const, label: "Results", icon: ChartNoAxesCombined },
 ];
+const workspaceHelp = {
+  "Browser-only demo":
+    "This browser-only demo uses fictional records. Changes stay available while the app is open and are not saved after a reload. Export your records from Settings before leaving.",
+  "Connecting…": "Gradebook is contacting the server to load your workspace.",
+  "Server unavailable":
+    "Gradebook could not load your workspace. When the server is available, select Retry.",
+  "Recovery required":
+    "The displayed records may be stale. Confirm that the interrupted server operation has finished, then select Retry to load the saved records and resume editing.",
+  "Persistent Python demo":
+    "Connected to a persistent Python and SQLite demo database with fictional records. Changes persist across reloads and server restarts until you reset demo data.",
+  "Persistent standard workspace":
+    "Connected to a persistent Python and SQLite workspace. Changes are saved automatically across reloads and server restarts.",
+};
+
+function getWorkspaceLabel({
+  appMode,
+  databaseMode,
+  loading,
+  reconciliationRequired,
+}: ReturnType<typeof useGradebook>): keyof typeof workspaceHelp {
+  if (appMode === "mock") return "Browser-only demo";
+  if (databaseMode === null) return loading ? "Connecting…" : "Server unavailable";
+  if (reconciliationRequired) return "Recovery required";
+  return databaseMode === "demo" ? "Persistent Python demo" : "Persistent standard workspace";
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
-  const { appMode, databaseMode, ready, loading, busy, error, reconciliationRequired, refresh } =
-    useGradebook();
+  const gradebook = useGradebook();
+  const { appMode, ready, loading, busy, error, reconciliationRequired, refresh } = gradebook;
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, "") || "/" });
-  const workspaceLabel =
-    appMode === "mock"
-      ? "Browser-only demo"
-      : databaseMode === "demo"
-        ? "Persistent Python demo"
-        : databaseMode === "standard"
-          ? "Persistent standard workspace"
-          : "Connecting…";
+  const workspaceLabel = getWorkspaceLabel(gradebook);
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [help, setHelp] = useState(false);
@@ -292,13 +311,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <DialogContent>
           <DialogTitle>Your Gradebook workspace</DialogTitle>
           <DialogDescription>A friendly place for every student’s progress.</DialogDescription>
-          <p className="text-sm text-muted-foreground">
-            {appMode === "mock"
-              ? "This browser-only demo uses fictional records. Changes stay available while the app is open and are not saved after a reload. Export your records from Settings before leaving."
-              : databaseMode === "demo"
-                ? "Connected to a persistent Python and SQLite demo database with fictional records. Changes persist across reloads and server restarts until you reset demo data."
-                : "Connected to a persistent Python and SQLite workspace. Changes are saved automatically across reloads and server restarts."}
-          </p>
+          <p className="text-sm text-muted-foreground">{workspaceHelp[workspaceLabel]}</p>
           <Button onClick={() => setHelp(false)}>Got it</Button>
         </DialogContent>
       </Dialog>

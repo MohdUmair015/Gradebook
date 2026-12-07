@@ -33,6 +33,7 @@ jobs:
 
       - name: Build static site for GitHub Pages
         env:
+          VITE_GRADEBOOK_MODE: mock
           GITHUB_PAGES: "true"
           BASE_PATH: /Gradebook/
         run: bun run build:gh-pages

@@ -1,4 +1,3 @@
-import { studentResult } from "./calculations";
 import type { GradebookData, StudentResult } from "./types";
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
@@ -14,7 +13,7 @@ const csvCell = (value: string | number) => {
 
 export function resultsCsv(
   data: GradebookData,
-  studentResults?: Record<string, StudentResult>,
+  studentResults: Record<string, StudentResult>,
 ): string {
   return [
     [
@@ -27,7 +26,10 @@ export function resultsCsv(
       "Status",
     ],
     ...data.students.map((s) => {
-      const r = studentResults?.[s.id] ?? studentResult(s);
+      const r = studentResults[s.id];
+      if (!r) {
+        return [s.id, s.name, 0, s.subjectIds.length, 0, "", "Incomplete"];
+      }
       return [
         s.id,
         s.name,

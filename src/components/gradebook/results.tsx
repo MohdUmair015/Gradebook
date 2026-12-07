@@ -9,7 +9,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useGradebook } from "@/lib/gradebook/context";
-import { studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { scoreText } from "@/lib/gradebook/calculations";
 import { resultsCsv, downloadFile } from "@/lib/gradebook/export";
 import type { Student } from "@/lib/gradebook/types";
 import { PageHeading, Metric, SearchField, LoadingIndicator } from "./shared";
@@ -29,8 +29,8 @@ export function Results() {
         ? a.name.localeCompare(b.name)
         : sort === "id"
           ? a.id.localeCompare(b.id, undefined, { numeric: true })
-          : ((analytics.studentResults[b.id] ?? studentResult(b)).average ?? -1) -
-            ((analytics.studentResults[a.id] ?? studentResult(a)).average ?? -1),
+          : (analytics.studentResults[b.id]?.average ?? -1) -
+            (analytics.studentResults[a.id]?.average ?? -1),
     );
   const complete = analytics.completeResults;
   const recorded = analytics.recordedMarks;

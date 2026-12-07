@@ -15,7 +15,7 @@ import {
 import { BulkMarks } from "./bulk-marks";
 import { ConfirmDialog } from "./dialogs";
 export function Marks() {
-  const { data, busy, mutate } = useGradebook();
+  const { data, busy, mutationBlocked, mutate } = useGradebook();
   const [mode, setMode] = useState<"individual" | "bulk">("individual");
   const [studentId, setStudentId] = useState("");
   const [subjectId, setSubjectId] = useState("");
@@ -104,6 +104,7 @@ export function Marks() {
         <Button
           variant="ghost"
           size="icon"
+          disabled={mutationBlocked}
           title="Remove marks"
           aria-label={`Remove ${r.subject.name} marks for ${r.student.name}`}
           onClick={() => setRemove({ studentId: r.student.id, subjectId: r.subject.id })}
@@ -219,7 +220,7 @@ export function Marks() {
                   {error}
                 </p>
               )}
-              <Button disabled={busy || !student || !subjectId} type="submit">
+              <Button disabled={mutationBlocked || !student || !subjectId} type="submit">
                 <Save />
                 {busy ? "Saving…" : existing === undefined ? "Save marks" : "Update marks"}
               </Button>

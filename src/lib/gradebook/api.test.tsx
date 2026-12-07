@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { StrictMode, type ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  RouterProvider,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
@@ -10,8 +18,10 @@ import {
 } from "./api";
 import { GradebookProvider, useGradebook } from "./context";
 import { resultsCsv } from "./export";
-import { Settings } from "@/components/gradebook/settings";
+import { AppShell } from "@/components/gradebook/app-shell";
+import { Overview } from "@/components/gradebook/overview";
 import { Results } from "@/components/gradebook/results";
+import { Settings } from "@/components/gradebook/settings";
 import type { GradebookResponse, GradebookService } from "./types";
 
 function makeSnapshot(overrides: Partial<GradebookResponse> = {}): GradebookResponse {
@@ -57,6 +67,54 @@ function makeSnapshot(overrides: Partial<GradebookResponse> = {}): GradebookResp
   };
 }
 
+function renderWithRouter(ui: ReactNode) {
+  const rootRoute = createRootRoute({
+    component: () => <>{ui}</>,
+  });
+  const indexRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/",
+    component: () => null,
+  });
+  const studentsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/students",
+    component: () => null,
+  });
+  const subjectsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/subjects",
+    component: () => null,
+  });
+  const marksRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/marks",
+    component: () => null,
+  });
+  const resultsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/results",
+    component: () => null,
+  });
+  const settingsRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/settings",
+    component: () => null,
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([
+      indexRoute,
+      studentsRoute,
+      subjectsRoute,
+      marksRoute,
+      resultsRoute,
+      settingsRoute,
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return render(<RouterProvider router={router} />);
+}
+
 describe("API config and response schema validation", () => {
   it("resolves mock and api configurations strictly", () => {
     expect(resolveGradebookConfig({})).toEqual({ mode: "mock" });
@@ -64,32 +122,155 @@ describe("API config and response schema validation", () => {
     expect(
       resolveGradebookConfig({
         VITE_GRADEBOOK_MODE: "api",
-        VITE_API_BASE_URL: "http://127.0.0.1:5000///",
+        VITE_API_BASE_URL: "http://127.0.0.1:5055///",
       }),
-    ).toEqual({ mode: "api", apiBaseUrl: "http://127.0.0.1:5000" });
+    ).toEqual({ mode: "api", apiBaseUrl: "http://127.0.0.1:5055" });
 
     expect(() => resolveGradebookConfig({ VITE_GRADEBOOK_MODE: "invalid" })).toThrow();
     expect(() => resolveGradebookConfig({ VITE_GRADEBOOK_MODE: "api" })).toThrow();
     expect(() =>
       resolveGradebookConfig({
         VITE_GRADEBOOK_MODE: "api",
-        VITE_API_BASE_URL: "ftp://127.0.0.1:5000",
+        VITE_API_BASE_URL: "ftp://127.0.0.1:5055",
       }),
     ).toThrow();
   });
 
-  it("rejects malformed successful responses as protocol_error", () => {
+  it("rejects malformed or relationally inconsistent snapshots as protocol_error", () => {
     const valid = makeSnapshot();
     expect(parseGradebookResponse(valid)).toEqual(valid);
 
-    expect(() => parseGradebookResponse({ data: {}, analytics: {}, mode: "demo" })).toThrow(
-      ApiError,
-    );
-    try {
-      parseGradebookResponse({ data: { students: [], subjects: [] } });
-    } catch (err) {
-      expect(err).toBeInstanceOf(ApiError);
-      expect((err as ApiError).code).toBe("protocol_error");
+    // Zero marks and null averages remain valid
+    const zeroAndNull = makeSnapshot({
+      data: {
+        subjects: [
+          { id: "math", name: "Math", area: "Area", color: "lavender" },
+          { id: "sci", name: "Science", area: "Area", color: "mint" },
+        ],
+        students: [
+          {
+            id: "001",
+            name: "Aarav",
+            subjectIds: ["math"],
+            marks: { math: 0 },
+            addedAt: "2026-12-01T09:00:00Z",
+          },
+          {
+            id: "002",
+            name: "Olivia",
+            subjectIds: ["sci"],
+            marks: {},
+            addedAt: "2026-12-01T09:00:00Z",
+          },
+        ],
+      },
+      analytics: {
+        totalStudents: 2,
+        totalSubjects: 2,
+        overallAverage: 0,
+        studentsWithMarks: 1,
+        recordedMarks: 1,
+        completeResults: 1,
+        studentResults: {
+          "001": { recorded: 1, enrolled: 1, total: 0, average: 0, complete: true },
+          "002": { recorded: 0, enrolled: 1, total: 0, average: null, complete: false },
+        },
+        subjectAverages: { math: 0, sci: null },
+        distribution: [
+          { name: "0–39", students: 1 },
+          { name: "40–59", students: 0 },
+          { name: "60–79", students: 0 },
+          { name: "80–100", students: 0 },
+        ],
+      },
+    });
+    expect(parseGradebookResponse(zeroAndNull)).toEqual(zeroAndNull);
+
+    const invalidPayloads: unknown[] = [
+      // Duplicate student ID
+      {
+        ...valid,
+        data: {
+          ...valid.data,
+          students: [valid.data.students[0]!, valid.data.students[0]!],
+        },
+        analytics: { ...valid.analytics, totalStudents: 2 },
+      },
+      // Duplicate subject ID
+      {
+        ...valid,
+        data: {
+          ...valid.data,
+          subjects: [valid.data.subjects[0]!, valid.data.subjects[0]!],
+        },
+        analytics: { ...valid.analytics, totalSubjects: 2 },
+      },
+      // Duplicate enrollment
+      {
+        ...valid,
+        data: {
+          ...valid.data,
+          students: [{ ...valid.data.students[0]!, subjectIds: ["math", "math"] }],
+        },
+      },
+      // Enrollment referencing nonexistent subject
+      {
+        ...valid,
+        data: {
+          ...valid.data,
+          students: [{ ...valid.data.students[0]!, subjectIds: ["ghost"], marks: {} }],
+        },
+      },
+      // Mark for non-enrolled subject
+      {
+        ...valid,
+        data: {
+          ...valid.data,
+          students: [{ ...valid.data.students[0]!, subjectIds: [], marks: { math: 50 } }],
+        },
+      },
+      // Missing studentResults key
+      {
+        ...valid,
+        analytics: { ...valid.analytics, studentResults: {} },
+      },
+      // Unexpected subjectAverages key
+      {
+        ...valid,
+        analytics: { ...valid.analytics, subjectAverages: { math: 80, extra: 90 } },
+      },
+      // Inconsistent totalStudents
+      {
+        ...valid,
+        analytics: { ...valid.analytics, totalStudents: 99 },
+      },
+      // Impossible recorded count
+      {
+        ...valid,
+        analytics: {
+          ...valid.analytics,
+          studentResults: {
+            "001": { recorded: 2, enrolled: 1, total: 80, average: 80, complete: true },
+          },
+        },
+      },
+      // Invalid distribution categories
+      {
+        ...valid,
+        analytics: {
+          ...valid.analytics,
+          distribution: [{ name: "0–50", students: 1 }],
+        },
+      },
+    ];
+
+    for (const bad of invalidPayloads) {
+      expect(() => parseGradebookResponse(bad)).toThrow(ApiError);
+      try {
+        parseGradebookResponse(bad);
+      } catch (err) {
+        expect((err as ApiError).code).toBe("protocol_error");
+      }
     }
   });
 });
@@ -108,7 +289,7 @@ describe("API service HTTP mapping", () => {
     }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const api = createApiGradebookService("http://127.0.0.1:5000/");
+    const api = createApiGradebookService("http://127.0.0.1:5055/");
 
     await api.list();
     await api.saveStudent({ id: "001", name: "Aarav" });
@@ -131,64 +312,64 @@ describe("API service HTTP mapping", () => {
     }));
 
     expect(calls).toEqual([
-      { url: "http://127.0.0.1:5000/api/v1/gradebook", method: "GET", body: undefined },
+      { url: "http://127.0.0.1:5055/api/v1/gradebook", method: "GET", body: undefined },
       {
-        url: "http://127.0.0.1:5000/api/v1/students",
+        url: "http://127.0.0.1:5055/api/v1/students",
         method: "POST",
         body: { id: "001", name: "Aarav" },
       },
       {
-        url: "http://127.0.0.1:5000/api/v1/students/001%2Fa",
+        url: "http://127.0.0.1:5055/api/v1/students/001%2Fa",
         method: "PUT",
         body: { id: "002", name: "Aarav" },
       },
-      { url: "http://127.0.0.1:5000/api/v1/students/002", method: "DELETE", body: undefined },
-      { url: "http://127.0.0.1:5000/api/v1/subjects", method: "POST", body: { name: "Math" } },
+      { url: "http://127.0.0.1:5055/api/v1/students/002", method: "DELETE", body: undefined },
+      { url: "http://127.0.0.1:5055/api/v1/subjects", method: "POST", body: { name: "Math" } },
       {
-        url: "http://127.0.0.1:5000/api/v1/subjects/sub%2F1",
+        url: "http://127.0.0.1:5055/api/v1/subjects/sub%2F1",
         method: "PUT",
         body: { name: "Math 2" },
       },
-      { url: "http://127.0.0.1:5000/api/v1/subjects/sub%2F1", method: "DELETE", body: undefined },
+      { url: "http://127.0.0.1:5055/api/v1/subjects/sub%2F1", method: "DELETE", body: undefined },
       {
-        url: "http://127.0.0.1:5000/api/v1/students/001/subjects",
+        url: "http://127.0.0.1:5055/api/v1/students/001/subjects",
         method: "PUT",
         body: { subjectIds: ["math"] },
       },
       {
-        url: "http://127.0.0.1:5000/api/v1/subjects/math/students",
+        url: "http://127.0.0.1:5055/api/v1/subjects/math/students",
         method: "PUT",
         body: { studentIds: ["001", "002"] },
       },
       {
-        url: "http://127.0.0.1:5000/api/v1/students/001/marks/math",
+        url: "http://127.0.0.1:5055/api/v1/students/001/marks/math",
         method: "PUT",
         body: { value: "85" },
       },
       {
-        url: "http://127.0.0.1:5000/api/v1/students/001/marks",
+        url: "http://127.0.0.1:5055/api/v1/students/001/marks",
         method: "PATCH",
         body: { marks: { math: "90" } },
       },
       {
-        url: "http://127.0.0.1:5000/api/v1/students/001/marks/math",
+        url: "http://127.0.0.1:5055/api/v1/students/001/marks/math",
         method: "DELETE",
         body: undefined,
       },
-      { url: "http://127.0.0.1:5000/api/v1/demo/reset", method: "POST", body: undefined },
+      { url: "http://127.0.0.1:5055/api/v1/demo/reset", method: "POST", body: undefined },
     ]);
   });
 });
 
-function Probe({
-  onMutate,
-}: {
-  onMutate?: (mutate: ReturnType<typeof useGradebook>["mutate"]) => void;
-}) {
+function Probe({ onContext }: { onContext?: (ctx: ReturnType<typeof useGradebook>) => void }) {
   const gb = useGradebook();
+  onContext?.(gb);
   return (
     <div>
       <span data-testid="ready">{String(gb.ready)}</span>
+      <span data-testid="loading">{String(gb.loading)}</span>
+      <span data-testid="busy">{String(gb.busy)}</span>
+      <span data-testid="blocked">{String(gb.mutationBlocked)}</span>
       <span data-testid="error">{gb.error ?? ""}</span>
       <span data-testid="reconcile">{String(gb.reconciliationRequired)}</span>
       <span data-testid="avg">{String(gb.analytics.overallAverage)}</span>
@@ -196,187 +377,186 @@ function Probe({
       <button type="button" onClick={() => void gb.refresh()}>
         Retry
       </button>
-      <button
-        type="button"
-        onClick={() =>
-          onMutate
-            ? onMutate(gb.mutate)
-            : void gb.mutate(
-                () => Promise.reject(new ApiError(400, "bad", "Invalid input")),
-                "Saved",
-              )
-        }
-      >
-        Mutate
-      </button>
     </div>
   );
 }
 
-describe("GradebookProvider state transitions", () => {
-  it("does not fall back to mock data on load failure and recovers on Retry", async () => {
-    const snapshot = makeSnapshot();
+describe("GradebookProvider synchronization and ambiguous handling", () => {
+  it("prevents overlapping refresh and mutation operations and cleans up loading/busy", async () => {
+    const initial = makeSnapshot();
+    const refreshed = makeSnapshot({
+      analytics: { ...makeSnapshot().analytics, overallAverage: 84 },
+    });
+    const mutated = makeSnapshot({
+      analytics: { ...makeSnapshot().analytics, overallAverage: 92 },
+    });
+
+    let resolveInitial!: (v: GradebookResponse) => void;
+    let resolveSecondRefresh!: (v: GradebookResponse) => void;
     const listMock = vi
       .fn()
-      .mockRejectedValueOnce(new ApiError(0, "connection_error", "Server offline"))
-      .mockResolvedValueOnce(snapshot);
-    const service = { list: listMock } as unknown as GradebookService;
+      .mockImplementationOnce(
+        () =>
+          new Promise<GradebookResponse>((resolve) => {
+            resolveInitial = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<GradebookResponse>((resolve) => {
+            resolveSecondRefresh = resolve;
+          }),
+      );
 
-    render(
-      <GradebookProvider mode="api" service={service}>
-        <Probe />
-      </GradebookProvider>,
-    );
-
-    await waitFor(() => expect(screen.getByTestId("error")).toHaveTextContent("Server offline"));
-    expect(screen.getByTestId("ready")).toHaveTextContent("false");
-    expect(screen.getByTestId("students")).toHaveTextContent("");
-
-    fireEvent.click(screen.getByText("Retry"));
-    await waitFor(() => expect(screen.getByTestId("ready")).toHaveTextContent("true"));
-    expect(screen.getByTestId("students")).toHaveTextContent("001");
-  });
-
-  it("preserves snapshot on definitive 4xx failure and deduplicates concurrent mutations", async () => {
-    const initial = makeSnapshot();
-    const updated = makeSnapshot({
-      analytics: { ...makeSnapshot().analytics, overallAverage: 91.5 },
-    });
-    let resolveMutation!: (value: GradebookResponse) => void;
-    const slowMutation = vi.fn(
+    let resolveMutation!: (v: GradebookResponse) => void;
+    const mutationAction = vi.fn(
       () =>
         new Promise<GradebookResponse>((resolve) => {
           resolveMutation = resolve;
         }),
     );
-    const service = {
-      list: vi.fn().mockResolvedValue(initial),
-    } as unknown as GradebookService;
 
-    let capturedMutate!: ReturnType<typeof useGradebook>["mutate"];
+    const service = { list: listMock } as unknown as GradebookService;
+    let latestCtx!: ReturnType<typeof useGradebook>;
+
     render(
       <GradebookProvider mode="api" service={service}>
         <Probe
-          onMutate={(m) => {
-            capturedMutate = m;
+          onContext={(ctx) => {
+            latestCtx = ctx;
           }}
         />
       </GradebookProvider>,
     );
 
-    await waitFor(() => expect(screen.getByTestId("ready")).toHaveTextContent("true"));
-    fireEvent.click(screen.getByText("Mutate"));
+    // While initial refresh is in-flight, duplicate refresh and mutation are both blocked
+    expect(screen.getByTestId("loading")).toHaveTextContent("true");
+    expect(screen.getByTestId("blocked")).toHaveTextContent("true");
 
-    // Start one in-flight mutation and verify a second concurrent call is blocked
-    let firstPromise!: Promise<boolean>;
-    let secondResult!: boolean;
+    let overlapRefresh = true;
+    let overlapMutate = true;
     await act(async () => {
-      firstPromise = capturedMutate(slowMutation, "Updated");
-      secondResult = await capturedMutate(slowMutation, "Duplicate");
+      overlapRefresh = await latestCtx.refresh();
+      overlapMutate = await latestCtx.mutate(mutationAction, "Blocked");
     });
-    expect(secondResult).toBe(false);
-    expect(slowMutation).toHaveBeenCalledTimes(1);
+    expect(overlapRefresh).toBe(false);
+    expect(overlapMutate).toBe(false);
+    expect(listMock).toHaveBeenCalledTimes(1);
+    expect(mutationAction).not.toHaveBeenCalled();
 
     await act(async () => {
-      resolveMutation(updated);
-      await firstPromise;
+      resolveInitial(initial);
     });
-    expect(screen.getByTestId("avg")).toHaveTextContent("91.5");
+    expect(screen.getByTestId("loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("ready")).toHaveTextContent("true");
+    expect(screen.getByTestId("blocked")).toHaveTextContent("false");
 
-    // Definitive 400 error preserves 91.5 snapshot
-    let failedResult = true;
+    // Start mutation; overlapping refresh is blocked until mutation settles
+    let mutatePromise!: Promise<boolean>;
     await act(async () => {
-      failedResult = await capturedMutate(
-        () => Promise.reject(new ApiError(400, "validation_error", "Bad mark")),
-        "Should fail",
-      );
+      mutatePromise = latestCtx.mutate(mutationAction, "Saved");
     });
-    expect(failedResult).toBe(false);
-    expect(screen.getByTestId("avg")).toHaveTextContent("91.5");
+    expect(screen.getByTestId("busy")).toHaveTextContent("true");
+
+    let blockedRefresh = true;
+    await act(async () => {
+      blockedRefresh = await latestCtx.refresh();
+    });
+    expect(blockedRefresh).toBe(false);
+    expect(listMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveMutation(mutated);
+      await mutatePromise;
+    });
+    expect(screen.getByTestId("busy")).toHaveTextContent("false");
+    expect(screen.getByTestId("avg")).toHaveTextContent("92");
+
+    // Subsequent refresh now acquires cleanly
+    let refreshPromise!: Promise<boolean>;
+    await act(async () => {
+      refreshPromise = latestCtx.refresh();
+    });
+    await act(async () => {
+      resolveSecondRefresh(refreshed);
+      await refreshPromise;
+    });
+    expect(screen.getByTestId("loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("avg")).toHaveTextContent("84");
   });
 
-  it("reconciles via GET on timeout and disables mutations if reconciliation fails", async () => {
+  it("loads cleanly under React StrictMode double-invocation", async () => {
+    const snapshot = makeSnapshot();
+    const service = {
+      list: vi.fn().mockResolvedValue(snapshot),
+    } as unknown as GradebookService;
+
+    render(
+      <StrictMode>
+        <GradebookProvider mode="api" service={service}>
+          <Probe />
+        </GradebookProvider>
+      </StrictMode>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("ready")).toHaveTextContent("true"));
+    expect(screen.getByTestId("loading")).toHaveTextContent("false");
+    expect(screen.getByTestId("students")).toHaveTextContent("001");
+  });
+
+  it("keeps mutations locked after an ambiguous mutation even when informational GET succeeds", async () => {
     const initial = makeSnapshot();
-    const reconciled = makeSnapshot({
-      analytics: { ...makeSnapshot().analytics, overallAverage: 77 },
+    // Commit happens AFTER the initial informational GET
+    const postCommit = makeSnapshot({
+      analytics: { ...makeSnapshot().analytics, overallAverage: 95 },
     });
     const listMock = vi
       .fn()
       .mockResolvedValueOnce(initial)
-      .mockRejectedValueOnce(new ApiError(0, "connection_error", "Still offline"))
-      .mockResolvedValueOnce(reconciled);
+      .mockResolvedValueOnce(initial) // informational GET sees pre-commit state
+      .mockResolvedValueOnce(postCommit); // explicit recovery refresh sees committed state
     const service = { list: listMock } as unknown as GradebookService;
 
-    let capturedMutate!: ReturnType<typeof useGradebook>["mutate"];
+    let latestCtx!: ReturnType<typeof useGradebook>;
     render(
       <GradebookProvider mode="api" service={service}>
         <Probe
-          onMutate={(m) => {
-            capturedMutate = m;
+          onContext={(ctx) => {
+            latestCtx = ctx;
           }}
         />
       </GradebookProvider>,
     );
 
     await waitFor(() => expect(screen.getByTestId("ready")).toHaveTextContent("true"));
-    fireEvent.click(screen.getByText("Mutate"));
 
-    // Ambiguous timeout where reconciliation GET also fails -> reconciliationRequired = true
+    // Ambiguous 408 / timeout triggers informational GET, but keeps reconciliationRequired = true
     await act(async () => {
-      await capturedMutate(
-        () => Promise.reject(new ApiError(0, "request_timeout", "Timed out")),
+      await latestCtx.mutate(
+        () => Promise.reject(new ApiError(408, "request_timeout", "Timed out")),
         "Save",
       );
     });
     expect(screen.getByTestId("reconcile")).toHaveTextContent("true");
+    expect(screen.getByTestId("blocked")).toHaveTextContent("true");
+    expect(screen.getByTestId("error")).toHaveTextContent("may still be applied");
 
-    // Further mutations are blocked until Retry succeeds
-    const extraCall = vi.fn();
-    let blocked = true;
+    const blockedCall = vi.fn();
+    let allowed = true;
     await act(async () => {
-      blocked = await capturedMutate(extraCall, "Blocked");
+      allowed = await latestCtx.mutate(blockedCall, "Blocked");
     });
-    expect(blocked).toBe(false);
-    expect(extraCall).not.toHaveBeenCalled();
+    expect(allowed).toBe(false);
+    expect(blockedCall).not.toHaveBeenCalled();
 
+    // Explicit Retry recovers and unlocks editing
     fireEvent.click(screen.getByText("Retry"));
     await waitFor(() => expect(screen.getByTestId("reconcile")).toHaveTextContent("false"));
-    expect(screen.getByTestId("avg")).toHaveTextContent("77");
+    expect(screen.getByTestId("blocked")).toHaveTextContent("false");
+    expect(screen.getByTestId("avg")).toHaveTextContent("95");
   });
 
-  it("protects CSV export against spreadsheet formula injection and uses authoritative analytics", () => {
-    const data = makeSnapshot({
-      data: {
-        subjects: [{ id: "math", name: "Math", area: "Area", color: "lavender" }],
-        students: [
-          {
-            id: "001",
-            name: "=CMD()",
-            subjectIds: ["math"],
-            marks: { math: 80 },
-            addedAt: "2026-12-01T09:00:00Z",
-          },
-        ],
-      },
-    }).data;
-
-    const authoritative = {
-      "001": {
-        recorded: 3,
-        enrolled: 4,
-        total: 170,
-        average: 170 / 3,
-        complete: false,
-      },
-    };
-
-    const csv = resultsCsv(data, authoritative);
-    expect(csv).toContain(`"'=CMD()"`);
-    expect(csv).toContain(`"56.67"`);
-    expect(csv).toContain(`"Incomplete"`);
-  });
-
-  it("hides demo reset in standard database mode and consumes backend analytics", async () => {
+  it("renders AppShell connection error with no mock records, recovers on Retry, and disables mutation controls when blocked", async () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -385,12 +565,29 @@ describe("GradebookProvider state transitions", () => {
         disconnect() {}
       },
     );
-    // Provide intentionally distinct backend analytics to verify components read analytics rather than recomputing
+
     const snapshot = makeSnapshot({
       mode: "standard",
+      data: {
+        subjects: [
+          { id: "math", name: "Mathematics", area: "Area", color: "lavender" },
+          { id: "sci", name: "Science", area: "Area", color: "mint" },
+          { id: "eng", name: "English", area: "Area", color: "pink" },
+          { id: "hist", name: "History", area: "Area", color: "peach" },
+        ],
+        students: [
+          {
+            id: "001",
+            name: "Aarav Sharma",
+            subjectIds: ["math", "sci", "eng", "hist"],
+            marks: { math: 70, sci: 0, eng: 100 },
+            addedAt: "2026-12-01T09:00:00Z",
+          },
+        ],
+      },
       analytics: {
         totalStudents: 1,
-        totalSubjects: 1,
+        totalSubjects: 4,
         overallAverage: 56.6666667,
         studentsWithMarks: 1,
         recordedMarks: 3,
@@ -404,7 +601,108 @@ describe("GradebookProvider state transitions", () => {
             complete: false,
           },
         },
-        subjectAverages: { math: 56.6666667 },
+        subjectAverages: { math: 70, sci: 0, eng: 100, hist: null },
+        distribution: [
+          { name: "0–39", students: 0 },
+          { name: "40–59", students: 1 },
+          { name: "60–79", students: 0 },
+          { name: "80–100", students: 0 },
+        ],
+      },
+    });
+
+    const listMock = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(0, "connection_error", "Backend offline"))
+      .mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce(snapshot);
+
+    let latestCtx!: ReturnType<typeof useGradebook>;
+    function OverviewWithContext() {
+      latestCtx = useGradebook();
+      return <Overview />;
+    }
+
+    const service = { list: listMock } as unknown as GradebookService;
+
+    renderWithRouter(
+      <GradebookProvider mode="api" service={service}>
+        <AppShell>
+          <OverviewWithContext />
+        </AppShell>
+      </GradebookProvider>,
+    );
+
+    // Initial API failure shows AppShell error and NO mock records
+    await waitFor(() =>
+      expect(screen.getByText("Unable to connect to Gradebook")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Olivia Bennett")).not.toBeInTheDocument();
+
+    // Retry recovers in API mode
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Overview" })).toBeInTheDocument(),
+    );
+    expect(screen.getAllByText("56.7%").length).toBeGreaterThan(0);
+
+    // Trigger ambiguous 500 error -> Add student button becomes visibly disabled
+    await act(async () => {
+      await latestCtx.mutate(
+        () => Promise.reject(new ApiError(500, "internal_error", "Server error")),
+        "Save",
+      );
+    });
+    expect(screen.getByRole("button", { name: "Add student" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  it("hides demo reset in standard database mode, consumes authoritative analytics, and sanitizes CSV", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+
+    const snapshot = makeSnapshot({
+      mode: "standard",
+      data: {
+        subjects: [
+          { id: "math", name: "Mathematics", area: "Area", color: "lavender" },
+          { id: "sci", name: "Science", area: "Area", color: "mint" },
+          { id: "eng", name: "English", area: "Area", color: "pink" },
+          { id: "hist", name: "History", area: "Area", color: "peach" },
+        ],
+        students: [
+          {
+            id: "001",
+            name: "=CMD()",
+            subjectIds: ["math", "sci", "eng", "hist"],
+            marks: { math: 70, sci: 0, eng: 100 },
+            addedAt: "2026-12-01T09:00:00Z",
+          },
+        ],
+      },
+      analytics: {
+        totalStudents: 1,
+        totalSubjects: 4,
+        overallAverage: 56.6666667,
+        studentsWithMarks: 1,
+        recordedMarks: 3,
+        completeResults: 0,
+        studentResults: {
+          "001": {
+            recorded: 3,
+            enrolled: 4,
+            total: 170,
+            average: 170 / 3,
+            complete: false,
+          },
+        },
+        subjectAverages: { math: 70, sci: 0, eng: 100, hist: null },
         distribution: [
           { name: "0–39", students: 0 },
           { name: "40–59", students: 1 },
@@ -437,5 +735,10 @@ describe("GradebookProvider state transitions", () => {
 
     await waitFor(() => expect(screen.getAllByText("56.7%").length).toBeGreaterThan(0));
     expect(screen.getByText("3 of 4")).toBeInTheDocument();
+
+    const csv = resultsCsv(snapshot.data, snapshot.analytics.studentResults);
+    expect(csv).toContain(`"'=CMD()"`);
+    expect(csv).toContain(`"56.67"`);
+    expect(csv).toContain(`"Incomplete"`);
   });
 });

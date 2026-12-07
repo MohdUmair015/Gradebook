@@ -27,7 +27,7 @@ const navigation = [
   { to: "/results" as const, label: "Results", icon: ChartNoAxesCombined },
 ];
 export function AppShell({ children }: { children: ReactNode }) {
-  const { appMode, databaseMode, ready, loading, error, reconciliationRequired, refresh } =
+  const { appMode, databaseMode, ready, loading, busy, error, reconciliationRequired, refresh } =
     useGradebook();
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, "") || "/" });
   const workspaceLabel =
@@ -253,7 +253,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     ? "Connecting to the Gradebook server and verifying your workspace."
                     : (error ?? "Unable to communicate with Gradebook's server.")}
                 </p>
-                {!loading && <Button onClick={() => void refresh()}>Retry</Button>}
+                {!loading && (
+                  <Button disabled={loading || busy} onClick={() => void refresh()}>
+                    Retry
+                  </Button>
+                )}
               </div>
             </section>
           ) : (
@@ -264,7 +268,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                     {error ??
                       "Save outcome could not be confirmed. Refresh before making further changes."}
                   </p>
-                  <Button variant="outline" onClick={() => void refresh()}>
+                  <Button
+                    variant="outline"
+                    disabled={loading || busy}
+                    onClick={() => void refresh()}
+                  >
                     Retry
                   </Button>
                 </section>

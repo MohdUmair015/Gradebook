@@ -8,8 +8,16 @@ import { resultsCsv, downloadFile } from "@/lib/gradebook/export";
 import { PageHeading, LoadingIndicator } from "./shared";
 import { ConfirmDialog } from "./dialogs";
 export function Settings() {
-  const { data, analytics, appMode, databaseMode, appearance, setAppearance, mutate } =
-    useGradebook();
+  const {
+    data,
+    analytics,
+    appMode,
+    databaseMode,
+    mutationBlocked,
+    appearance,
+    setAppearance,
+    mutate,
+  } = useGradebook();
   const [reset, setReset] = useState(false);
   const workspaceLabel =
     appMode === "mock"
@@ -125,7 +133,7 @@ export function Settings() {
               <p>A fresh start, whenever you need one.</p>
             </div>
             <div>
-              <Button variant="outline" onClick={() => setReset(true)}>
+              <Button disabled={mutationBlocked} variant="outline" onClick={() => setReset(true)}>
                 <RotateCcw />
                 Reset demo data
               </Button>

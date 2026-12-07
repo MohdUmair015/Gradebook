@@ -10,16 +10,11 @@ import {
 } from "@/components/ui/dialog";
 import { useGradebook } from "@/lib/gradebook/context";
 import { gradebookService } from "@/lib/gradebook/service";
-import {
-  validateStudent,
-  validateSubject,
-  studentResult,
-  scoreText,
-} from "@/lib/gradebook/calculations";
+import { validateStudent, validateSubject, scoreText } from "@/lib/gradebook/calculations";
 import type { Student, Subject } from "@/lib/gradebook/types";
 import { Avatar, SubjectIcon, Status } from "./shared";
 export function StudentEditor({ student, onClose }: { student?: Student; onClose: () => void }) {
-  const { data, busy, mutate } = useGradebook();
+  const { data, busy, mutationBlocked, mutate } = useGradebook();
   const [id, setId] = useState(student?.id ?? "");
   const [name, setName] = useState(student?.name ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +92,7 @@ export function StudentEditor({ student, onClose }: { student?: Student; onClose
             <Button variant="outline" type="button" onClick={onClose}>
               Cancel
             </Button>
-            <Button disabled={busy} type="submit">
+            <Button disabled={mutationBlocked} type="submit">
               <Plus size={16} />
               {busy ? "Saving…" : student ? "Save changes" : "Add student"}
             </Button>
@@ -122,7 +117,7 @@ export function ConfirmDialog({
   label?: string;
   destructive?: boolean;
 }) {
-  const { busy } = useGradebook();
+  const { busy, mutationBlocked } = useGradebook();
   return (
     <Dialog
       open
@@ -141,7 +136,7 @@ export function ConfirmDialog({
           </Button>
           <Button
             variant={destructive ? "destructive" : "default"}
-            disabled={busy}
+            disabled={mutationBlocked}
             onClick={onConfirm}
           >
             {destructive && <Trash2 size={15} />} {busy ? "Please wait…" : label}
@@ -152,7 +147,7 @@ export function ConfirmDialog({
   );
 }
 export function SubjectEditor({ subject, onClose }: { subject?: Subject; onClose: () => void }) {
-  const { data, busy, mutate } = useGradebook();
+  const { data, busy, mutationBlocked, mutate } = useGradebook();
   const [name, setName] = useState(subject?.name ?? "");
   const [error, setError] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
@@ -206,7 +201,7 @@ export function SubjectEditor({ subject, onClose }: { subject?: Subject; onClose
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button disabled={busy}>
+            <Button disabled={mutationBlocked}>
               {busy ? "Saving…" : subject ? "Save changes" : "Add subject"}
             </Button>
           </div>
@@ -224,7 +219,7 @@ export function AssignmentDialog({
   subject?: Subject;
   onClose: () => void;
 }) {
-  const { data, busy, mutate } = useGradebook();
+  const { data, busy, mutationBlocked, mutate } = useGradebook();
   const [ids, setIds] = useState<string[]>(
     student
       ? student.subjectIds
@@ -304,7 +299,7 @@ export function AssignmentDialog({
             Cancel
           </Button>
           <Button
-            disabled={busy}
+            disabled={mutationBlocked}
             variant={confirmRemoval ? "destructive" : "default"}
             onClick={save}
           >
@@ -328,7 +323,8 @@ export function StudentProfile({
   const student = data.students.find((s) => s.id === studentId);
   const [assign, setAssign] = useState(false);
   if (!student) return null;
-  const r = analytics.studentResults[student.id] ?? studentResult(student);
+  const r = analytics.studentResults[student.id];
+  if (!r) return null;
   return (
     <>
       <Dialog

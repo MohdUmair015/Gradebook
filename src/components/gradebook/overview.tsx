@@ -20,7 +20,7 @@ import { StudentEditor, StudentProfile } from "./dialogs";
 import { StudentTable } from "./student-table";
 import type { Student } from "@/lib/gradebook/types";
 export function Overview() {
-  const { data, analytics } = useGradebook();
+  const { data, analytics, mutationBlocked } = useGradebook();
   const [add, setAdd] = useState(false);
   const [edit, setEdit] = useState<Student | null>(null);
   const [profile, setProfile] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export function Overview() {
             Let’s make today another step forward.
           </p>
           <div className="banner-actions">
-            <Button onClick={() => setAdd(true)}>
+            <Button disabled={mutationBlocked} onClick={() => setAdd(true)}>
               <Plus size={15} />
               Add student
             </Button>

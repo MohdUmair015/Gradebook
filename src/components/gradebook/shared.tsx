@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useGradebook } from "@/lib/gradebook/context";
 import type { Student, Subject } from "@/lib/gradebook/types";
-import { studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { scoreText } from "@/lib/gradebook/calculations";
 const subjectIcons: Record<string, LucideIcon> = {
   math: Calculator,
   science: FlaskConical,
@@ -136,7 +136,8 @@ export function Metric({
 }
 export function Status({ student }: { student: Student }) {
   const { analytics } = useGradebook();
-  const result = analytics.studentResults[student.id] ?? studentResult(student);
+  const result = analytics.studentResults[student.id];
+  if (!result) return null;
   return (
     <span
       className={`pill ${result.complete ? "tone-mint" : result.recorded > 0 ? "tone-peach" : "tone-lavender"}`}

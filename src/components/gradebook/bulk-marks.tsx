@@ -8,7 +8,7 @@ import type { Student, Subject } from "@/lib/gradebook/types";
 import { SubjectIcon } from "./shared";
 
 export function BulkMarks({ student, subjects }: { student: Student; subjects: Subject[] }) {
-  const { busy, mutate } = useGradebook();
+  const { busy, mutationBlocked, mutate } = useGradebook();
   const [draft, setDraft] = useState<Record<string, string>>({});
   const { errors, updates, result } = bulkMarksDraft(student, draft);
   const invalid = Object.keys(errors).length > 0;
@@ -28,7 +28,7 @@ export function BulkMarks({ student, subjects }: { student: Student; subjects: S
   return (
     <form className="bulk-form" onSubmit={save}>
       <p className="form-hint">Enter 0–100. Leave a field blank to keep its saved mark.</p>
-      <fieldset disabled={busy}>
+      <fieldset disabled={mutationBlocked}>
         <legend className="sr-only">Marks for enrolled subjects</legend>
         {subjects.map((subject) => (
           <div className="bulk-row" key={subject.id}>
@@ -71,7 +71,7 @@ export function BulkMarks({ student, subjects }: { student: Student; subjects: S
           </>
         )}
       </div>
-      <Button disabled={busy || invalid || !Object.keys(updates).length} type="submit">
+      <Button disabled={mutationBlocked || invalid || !Object.keys(updates).length} type="submit">
         <Save />
         {busy ? "Saving…" : "Save all marks"}
       </Button>

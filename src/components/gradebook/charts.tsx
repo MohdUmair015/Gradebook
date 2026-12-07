@@ -10,7 +10,7 @@ import {
   Cell,
 } from "recharts";
 import { useGradebook } from "@/lib/gradebook/context";
-import { studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { scoreText } from "@/lib/gradebook/calculations";
 const chartColors = [
   "var(--chart-primary)",
   "var(--chart-secondary)",
@@ -44,8 +44,8 @@ export function PerformanceChart() {
   const { data, analytics } = useGradebook();
   const average = analytics.overallAverage;
   const values = data.students.flatMap((student) => {
-    const result = analytics.studentResults[student.id] ?? studentResult(student);
-    return result.average === null
+    const result = analytics.studentResults[student.id];
+    return !result || result.average === null
       ? []
       : [{ name: student.id, detail: `${student.name} · #${student.id}`, average: result.average }];
   });

@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { Student } from "@/lib/gradebook/types";
 import { useGradebook } from "@/lib/gradebook/context";
-import { studentResult, scoreText } from "@/lib/gradebook/calculations";
+import { scoreText } from "@/lib/gradebook/calculations";
 import { StudentIdentity, Status, EmptyState } from "./shared";
 interface Props {
   students: Student[];
@@ -27,7 +27,7 @@ export function StudentTable({
   onDelete,
   onAssign,
 }: Props) {
-  const { analytics } = useGradebook();
+  const { analytics, mutationBlocked } = useGradebook();
   const actions = (s: Student) =>
     mode === "recent" ? (
       <Button
@@ -57,13 +57,13 @@ export function StudentTable({
             View {mode === "results" ? "result" : "student"}
           </DropdownMenuItem>
           {onEdit && (
-            <DropdownMenuItem onSelect={() => onEdit(s)}>
+            <DropdownMenuItem disabled={mutationBlocked} onSelect={() => onEdit(s)}>
               <Pencil />
               Edit student
             </DropdownMenuItem>
           )}
           {onAssign && (
-            <DropdownMenuItem onSelect={() => onAssign(s)}>
+            <DropdownMenuItem disabled={mutationBlocked} onSelect={() => onAssign(s)}>
               <BookOpen />
               Manage subjects
             </DropdownMenuItem>
@@ -71,7 +71,11 @@ export function StudentTable({
           {onDelete && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive" onSelect={() => onDelete(s)}>
+              <DropdownMenuItem
+                disabled={mutationBlocked}
+                className="text-destructive"
+                onSelect={() => onDelete(s)}
+              >
                 <Trash2 />
                 Delete student
               </DropdownMenuItem>
@@ -101,7 +105,8 @@ export function StudentTable({
         </thead>
         <tbody>
           {students.map((s) => {
-            const r = analytics.studentResults[s.id] ?? studentResult(s);
+            const r = analytics.studentResults[s.id];
+            if (!r) return null;
             return (
               <tr key={s.id}>
                 <td>
@@ -164,7 +169,8 @@ export function StudentTable({
       </table>
       <div className="mobile-student-list">
         {students.map((s) => {
-          const r = analytics.studentResults[s.id] ?? studentResult(s);
+          const r = analytics.studentResults[s.id];
+          if (!r) return null;
           return (
             <div className="mobile-record" key={s.id}>
               <Button

@@ -33,24 +33,134 @@ const distributionEntrySchema = z.object({
   students: z.number().int().min(0),
 });
 
-const gradebookResponseSchema = z.object({
-  data: z.object({
-    students: z.array(studentSchema),
-    subjects: z.array(subjectSchema),
-  }),
-  analytics: z.object({
-    totalStudents: z.number().int().min(0),
-    totalSubjects: z.number().int().min(0),
-    overallAverage: z.number().finite().min(0).max(100).nullable(),
-    studentsWithMarks: z.number().int().min(0),
-    recordedMarks: z.number().int().min(0),
-    completeResults: z.number().int().min(0),
-    studentResults: z.record(z.string().min(1), studentResultSchema),
-    subjectAverages: z.record(z.string().min(1), z.number().finite().min(0).max(100).nullable()),
-    distribution: z.array(distributionEntrySchema),
-  }),
-  mode: z.enum(["standard", "demo"]),
-});
+const REQUIRED_DISTRIBUTION_LABELS = ["0–39", "40–59", "60–79", "80–100"] as const;
+
+const gradebookResponseSchema = z
+  .object({
+    data: z.object({
+      students: z.array(studentSchema),
+      subjects: z.array(subjectSchema),
+    }),
+    analytics: z.object({
+      totalStudents: z.number().int().min(0),
+      totalSubjects: z.number().int().min(0),
+      overallAverage: z.number().finite().min(0).max(100).nullable(),
+      studentsWithMarks: z.number().int().min(0),
+      recordedMarks: z.number().int().min(0),
+      completeResults: z.number().int().min(0),
+      studentResults: z.record(z.string().min(1), studentResultSchema),
+      subjectAverages: z.record(z.string().min(1), z.number().finite().min(0).max(100).nullable()),
+      distribution: z.array(distributionEntrySchema),
+    }),
+    mode: z.enum(["standard", "demo"]),
+  })
+  .superRefine((val, ctx) => {
+    const subjectIds = new Set<string>();
+    for (const subject of val.data.subjects) {
+      if (subjectIds.has(subject.id)) {
+        ctx.addIssue({ code: "custom", message: `Duplicate subject ID: ${subject.id}` });
+      }
+      subjectIds.add(subject.id);
+    }
+
+    const studentIds = new Set<string>();
+    for (const student of val.data.students) {
+      if (studentIds.has(student.id)) {
+        ctx.addIssue({ code: "custom", message: `Duplicate student ID: ${student.id}` });
+      }
+      studentIds.add(student.id);
+
+      const enrolledIds = new Set<string>();
+      for (const sid of student.subjectIds) {
+        if (enrolledIds.has(sid)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Duplicate enrollment ${sid} for student ${student.id}`,
+          });
+        }
+        if (!subjectIds.has(sid)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Enrollment ${sid} references nonexistent subject`,
+          });
+        }
+        enrolledIds.add(sid);
+      }
+
+      for (const markSubjectId of Object.keys(student.marks)) {
+        if (!enrolledIds.has(markSubjectId)) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Mark recorded for non-enrolled subject ${markSubjectId}`,
+          });
+        }
+      }
+
+      const result = val.analytics.studentResults[student.id];
+      if (!result) {
+        ctx.addIssue({
+          code: "custom",
+          message: `Missing studentResults entry for ${student.id}`,
+        });
+      } else {
+        const markCount = Object.keys(student.marks).length;
+        if (result.enrolled !== student.subjectIds.length) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Inconsistent enrolled count for ${student.id}`,
+          });
+        }
+        if (result.recorded !== markCount || result.recorded > result.enrolled) {
+          ctx.addIssue({
+            code: "custom",
+            message: `Inconsistent recorded count for ${student.id}`,
+          });
+        }
+        const expectedComplete = result.enrolled > 0 && result.recorded === result.enrolled;
+        if (result.complete !== expectedComplete) {
+          ctx.addIssue({ code: "custom", message: `Inconsistent complete flag for ${student.id}` });
+        }
+        if (result.recorded === 0 && result.average !== null) {
+          ctx.addIssue({ code: "custom", message: `Expected null average for ${student.id}` });
+        }
+        if (result.recorded > 0 && result.average === null) {
+          ctx.addIssue({ code: "custom", message: `Expected non-null average for ${student.id}` });
+        }
+      }
+    }
+
+    for (const key of Object.keys(val.analytics.studentResults)) {
+      if (!studentIds.has(key)) {
+        ctx.addIssue({ code: "custom", message: `Unexpected studentResults key: ${key}` });
+      }
+    }
+
+    if (val.analytics.totalStudents !== val.data.students.length) {
+      ctx.addIssue({ code: "custom", message: "totalStudents does not match students.length" });
+    }
+    if (val.analytics.totalSubjects !== val.data.subjects.length) {
+      ctx.addIssue({ code: "custom", message: "totalSubjects does not match subjects.length" });
+    }
+
+    for (const sid of subjectIds) {
+      if (!(sid in val.analytics.subjectAverages)) {
+        ctx.addIssue({ code: "custom", message: `Missing subjectAverages entry for ${sid}` });
+      }
+    }
+    for (const key of Object.keys(val.analytics.subjectAverages)) {
+      if (!subjectIds.has(key)) {
+        ctx.addIssue({ code: "custom", message: `Unexpected subjectAverages key: ${key}` });
+      }
+    }
+
+    const distLabels = val.analytics.distribution.map((d) => d.name);
+    if (
+      distLabels.length !== REQUIRED_DISTRIBUTION_LABELS.length ||
+      REQUIRED_DISTRIBUTION_LABELS.some((label, idx) => distLabels[idx] !== label)
+    ) {
+      ctx.addIssue({ code: "custom", message: "Invalid or missing distribution categories" });
+    }
+  });
 
 const apiErrorPayloadSchema = z.object({
   error: z.object({

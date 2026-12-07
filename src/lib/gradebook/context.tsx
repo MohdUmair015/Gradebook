@@ -22,6 +22,8 @@ import type {
 } from "./types";
 
 type Appearance = "light" | "dark" | "system";
+type Operation = "idle" | "refresh" | "mutation";
+
 const appearanceKey = "gradebook.appearance";
 
 const EMPTY_DATA: GradebookData = { students: [], subjects: [] };
@@ -51,11 +53,16 @@ function createInitialMockSnapshot(): GradebookResponse {
   };
 }
 
-function isDefinitiveFailure(error: unknown): boolean {
+function isDefinitiveFailure(error: unknown, mode: GradebookAppMode): boolean {
   if (error instanceof ApiError) {
-    return error.status >= 400 && error.status < 500;
+    return (
+      error.status >= 400 &&
+      error.status < 500 &&
+      error.status !== 408 &&
+      error.code !== "protocol_error"
+    );
   }
-  return error instanceof Error;
+  return mode === "mock" && error instanceof Error;
 }
 
 interface GradebookContextValue {
@@ -63,6 +70,8 @@ interface GradebookContextValue {
   analytics: GradebookAnalytics;
   snapshot: GradebookResponse | null;
   ready: boolean;
+  canMutate: boolean;
+  mutationBlocked: boolean;
   appMode: GradebookAppMode;
   databaseMode: DatabaseMode | null;
   loading: boolean;
@@ -92,26 +101,34 @@ export function GradebookProvider({
   const [snapshot, setSnapshot] = useState<GradebookResponse | null>(() =>
     mode === "mock" ? createInitialMockSnapshot() : null,
   );
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(mode === "api");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reconciliationRequired, setReconciliationRequired] = useState(false);
   const [appearance, selectAppearance] = useState<Appearance>("light");
   const [systemDark, setSystemDark] = useState(false);
 
-  const inFlightRef = useRef(false);
+  const operationRef = useRef<Operation>("idle");
   const reconciliationRequiredRef = useRef(false);
   const requestGenRef = useRef(0);
   const mountedRef = useRef(true);
 
   const dark = appearance === "dark" || (appearance === "system" && systemDark);
+  const ready = snapshot !== null;
+  const canMutate = ready && !loading && !busy && !reconciliationRequired;
+  const mutationBlocked = !canMutate;
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  function acquireOperation(operation: Exclude<Operation, "idle">): boolean {
+    if (operationRef.current !== "idle") {
+      return false;
+    }
+    operationRef.current = operation;
+    return true;
+  }
+
+  function releaseOperation() {
+    operationRef.current = "idle";
+  }
 
   useEffect(() => {
     try {
@@ -137,7 +154,7 @@ export function GradebookProvider({
   }
 
   const refresh = useCallback(async (): Promise<boolean> => {
-    if (inFlightRef.current) return false;
+    if (!acquireOperation("refresh")) return false;
     const generation = ++requestGenRef.current;
     setLoading(true);
     try {
@@ -155,6 +172,7 @@ export function GradebookProvider({
       setError(message);
       return false;
     } finally {
+      releaseOperation();
       if (mountedRef.current && generation === requestGenRef.current) {
         setLoading(false);
       }
@@ -162,8 +180,18 @@ export function GradebookProvider({
   }, [service]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    mountedRef.current = true;
+    if (mode === "api") {
+      void refresh();
+    }
+    return () => {
+      mountedRef.current = false;
+      requestGenRef.current += 1;
+      if (operationRef.current === "refresh") {
+        operationRef.current = "idle";
+      }
+    };
+  }, [mode, refresh]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -173,21 +201,19 @@ export function GradebookProvider({
     action: () => Promise<GradebookResponse>,
     message: string,
   ): Promise<boolean> {
-    if (
-      inFlightRef.current ||
-      reconciliationRequiredRef.current ||
-      reconciliationRequired ||
-      snapshot === null
-    ) {
+    if (reconciliationRequiredRef.current || snapshot === null) {
       return false;
     }
-    inFlightRef.current = true;
+    if (!acquireOperation("mutation")) {
+      return false;
+    }
+
     setBusy(true);
     const generation = ++requestGenRef.current;
 
     try {
       const nextSnapshot = await action();
-      if (!mountedRef.current) return false;
+      if (!mountedRef.current || generation !== requestGenRef.current) return false;
       setSnapshot(nextSnapshot);
       setError(null);
       reconciliationRequiredRef.current = false;
@@ -195,37 +221,35 @@ export function GradebookProvider({
       toast.success(message);
       return true;
     } catch (err) {
-      if (!mountedRef.current) return false;
+      if (!mountedRef.current || generation !== requestGenRef.current) return false;
 
-      if (isDefinitiveFailure(err)) {
+      if (isDefinitiveFailure(err, mode)) {
         toast.error(err instanceof Error ? err.message : "Something went wrong.");
         return false;
       }
 
       reconciliationRequiredRef.current = true;
       setReconciliationRequired(true);
+
       try {
-        const reconciled = await service.list();
+        // Informational read inside the existing mutation lock; does not clear reconciliationRequired.
+        const latestSnapshot = await service.list();
         if (!mountedRef.current || generation !== requestGenRef.current) return false;
-        setSnapshot(reconciled);
-        setError(null);
-        reconciliationRequiredRef.current = false;
-        setReconciliationRequired(false);
-        toast.error("Save outcome could not be confirmed; refreshed latest data from server.");
-      } catch (refreshErr) {
-        if (!mountedRef.current) return false;
-        const refreshMessage =
-          refreshErr instanceof Error
-            ? refreshErr.message
-            : "Unable to communicate with Gradebook's server.";
-        setError(refreshMessage);
-        toast.error(
-          "Save outcome could not be confirmed and refresh failed. Please retry before making further changes.",
-        );
+        setSnapshot(latestSnapshot);
+        const uncertainMessage =
+          "The save outcome could not be confirmed and may still be applied on the server. Confirm the backend operation has finished, then use Retry to unlock editing.";
+        setError(uncertainMessage);
+        toast.error(uncertainMessage);
+      } catch {
+        if (!mountedRef.current || generation !== requestGenRef.current) return false;
+        const offlineMessage =
+          "The save outcome could not be confirmed and the server could not be reached. Confirm the backend has settled, then use Retry to unlock editing.";
+        setError(offlineMessage);
+        toast.error(offlineMessage);
       }
       return false;
     } finally {
-      inFlightRef.current = false;
+      releaseOperation();
       if (mountedRef.current) {
         setBusy(false);
       }
@@ -238,7 +262,9 @@ export function GradebookProvider({
         data: snapshot?.data ?? EMPTY_DATA,
         analytics: snapshot?.analytics ?? EMPTY_ANALYTICS,
         snapshot,
-        ready: snapshot !== null,
+        ready,
+        canMutate,
+        mutationBlocked,
         appMode: mode,
         databaseMode: snapshot?.mode ?? null,
         loading,

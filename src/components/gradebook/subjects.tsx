@@ -22,7 +22,7 @@ import {
 } from "./shared";
 import { SubjectEditor, AssignmentDialog, ConfirmDialog } from "./dialogs";
 export function Subjects() {
-  const { data, analytics, mutate } = useGradebook();
+  const { data, analytics, mutationBlocked, mutate } = useGradebook();
   const [search, setSearch] = useState("");
   const [edit, setEdit] = useState<Subject | "new" | null>(null);
   const [remove, setRemove] = useState<Subject | null>(null);
@@ -35,7 +35,7 @@ export function Subjects() {
         title="Subjects"
         description="Different subjects. Endless opportunities to learn."
         actions={
-          <Button onClick={() => setEdit("new")}>
+          <Button disabled={mutationBlocked} onClick={() => setEdit("new")}>
             <Plus />
             Add subject
           </Button>
@@ -69,16 +69,20 @@ export function Subjects() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => setEdit(subject)}>
+                    <DropdownMenuItem disabled={mutationBlocked} onSelect={() => setEdit(subject)}>
                       <Pencil />
                       Edit subject
                     </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => setAssign(subject)}>
+                    <DropdownMenuItem
+                      disabled={mutationBlocked}
+                      onSelect={() => setAssign(subject)}
+                    >
                       <UsersRound />
                       Manage students
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
+                      disabled={mutationBlocked}
                       className="text-destructive"
                       onSelect={() => setRemove(subject)}
                     >
@@ -118,6 +122,7 @@ export function Subjects() {
                 </div>
                 <Button
                   variant="link"
+                  disabled={mutationBlocked}
                   className="h-auto p-0 text-[10px]"
                   onClick={() => setAssign(subject)}
                 >
@@ -136,7 +141,7 @@ export function Subjects() {
           }
           action={
             !search ? (
-              <Button onClick={() => setEdit("new")}>
+              <Button disabled={mutationBlocked} onClick={() => setEdit("new")}>
                 <Plus />
                 Add subject
               </Button>

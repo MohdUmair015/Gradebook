@@ -70,7 +70,8 @@ cd backend && .venv/bin/pytest -v
 bun run test
 ```
 
-## Security Limitations
+## Security & Recovery Limitations
 
 - No authentication or authorization is implemented in this phase. Do not expose the Python backend or unauthenticated student records publicly.
 - Restrict `GRADEBOOK_ALLOWED_ORIGINS` to trusted local origins; CORS does not provide access control.
+- **Ambiguous mutation recovery**: If a save times out or encounters a network/5xx/protocol interruption, the frontend locks further mutations (`reconciliationRequired`) and performs an informational `GET` without repeating the write. Because a browser refresh alone cannot prove whether an earlier interrupted mutation has finished committing on the server, verify that the interrupted backend operation has terminated (restarting the local Flask server if necessary) before clicking **Retry** to unlock editing.
